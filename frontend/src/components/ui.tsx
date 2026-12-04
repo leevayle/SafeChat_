@@ -4,7 +4,7 @@ import { ArrowLeft, Check } from 'lucide-react'
 
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${on ? 'bg-brand-purple' : 'bg-gray-300'}`}>
+    <button role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={`relative h-7 w-12 shrink-0 rounded-full outline-none transition-colors focus-visible:ring-4 focus-visible:ring-brand-purple/30 ${on ? 'bg-brand-purple' : 'bg-gray-300'}`}>
       <motion.span layout transition={{ type: 'spring', stiffness: 500, damping: 32 }} className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow ${on ? 'right-0.5' : 'left-0.5'}`} />
     </button>
   )
@@ -27,6 +27,9 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
             onClick={onClose}
           />
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
             className="fixed inset-x-0 bottom-0 z-[110] max-h-[85%] overflow-y-auto rounded-t-[2rem] bg-white p-6 pb-8 shadow-[0_-16px_48px_rgba(0,0,0,0.28)] dark:bg-[#121821] dark:text-white md:inset-x-auto md:left-1/2 md:top-1/2 md:bottom-auto md:max-h-[min(80vh,40rem)] md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[1.75rem] md:shadow-2xl"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
@@ -84,6 +87,8 @@ export function Toast({ msg, clear }: { msg: string | null; clear: () => void })
     <AnimatePresence mode="wait">
       {msg && (
         <motion.div
+          role="status"
+          aria-live="polite"
           className="pointer-events-none absolute inset-x-0 bottom-24 z-[80] flex justify-center px-4"
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}

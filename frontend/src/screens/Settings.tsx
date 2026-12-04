@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, useEffect, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   User, Lock, Bell, MessageSquare, Database, Shield, Globe, HelpCircle, LogOut,
-  Trash2, ChevronRight, Camera, Ban, Smartphone, Info, Palette, ArrowLeft,
+  Trash2, ChevronRight, Camera, Ban, Palette, Crown, BadgeCheck, FileText,
 } from 'lucide-react'
 import { Avatar } from '../components/Avatar'
 import { Select } from '../components/Select'
@@ -24,8 +24,10 @@ import { fileToDataUrl } from '../lib/imageProcess'
 import { StatusAudiencePicker } from '../components/StatusAudiencePicker'
 import { APP_VERSION } from '../config'
 import { openLegal } from '../legal/legalRoute'
+import { Card, Row, SectionLabel } from './settings/parts'
+import { SecurityPage } from './settings/SecurityPage'
+import { SessionsPage } from './settings/SessionsPage'
 
-import { kvGet, kvSet, kvRemove, kvGetJson, kvSetJson, hydrateKv } from '../lib/kv'
 const WHO = ['Everyone', 'My contacts', 'Nobody']
 const PIXELDROID_URL = import.meta.env.VITE_PIXELDROID_URL?.trim() || ''
 const themeLabelFromId = (id: string) =>
@@ -50,53 +52,8 @@ type Page =
   | 'mpesa'
   | 'sponsor'
   | 'account'
-
-function Row({
-  label,
-  hint,
-  value,
-  onClick,
-  right,
-  danger,
-}: {
-  label: string
-  hint?: string
-  value?: string
-  onClick?: () => void
-  right?: ReactNode
-  danger?: boolean
-}) {
-  const Tag = onClick ? 'button' : 'div'
-  return (
-    <Tag
-      onClick={onClick}
-      className={`flex w-full items-center gap-3 px-5 py-3.5 text-left ${
-        onClick ? 'transition-colors hover:bg-gray-50 active:bg-gray-100 dark:hover:bg-white/[0.04] dark:active:bg-white/[0.06]' : ''
-      }`}
-    >
-      <div className="min-w-0 flex-1">
-        <p className={`font-bold ${danger ? 'text-brand-red' : ''}`}>{label}</p>
-        {hint && <p className="text-xs font-semibold text-gray-400">{hint}</p>}
-      </div>
-      {value && <span className="max-w-[45%] truncate text-sm font-bold text-gray-400">{value}</span>}
-      {right ?? (onClick && !danger && <ChevronRight size={18} className="text-gray-300 dark:text-white/25" />)}
-    </Tag>
-  )
-}
-
-function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return (
-    <div
-      className={`sc-settings-card divide-y divide-black/[0.06] overflow-hidden rounded-3xl bg-white shadow-sm dark:divide-white/[0.06] dark:bg-[#1a222d] dark:shadow-none dark:ring-1 dark:ring-white/[0.04] ${className}`}
-    >
-      {children}
-    </div>
-  )
-}
-
-function SectionLabel({ children }: { children: ReactNode }) {
-  return <h3 className="mb-2 px-2 text-sm font-extrabold text-brand-purple">{children}</h3>
-}
+  | 'appearance'
+  | 'sessions'
 
 export function Settings({
   onBack,
@@ -132,36 +89,14 @@ export function Settings({
   const [deletePhrase, setDeletePhrase] = useState('')
   const [deletingAccount, setDeletingAccount] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 })
+  }, [page])
   const [blockedContacts, setBlockedContacts] = useState<any[]>([])
   const [blockedLoading, setBlockedLoading] = useState(false)
   const [blockedBusyId, setBlockedBusyId] = useState<string | null>(null)
   const [blockedDeleteTarget, setBlockedDeleteTarget] = useState<any | null>(null)
-  const [passwordChangeOpen, setPasswordChangeOpen] = useState(false)
-  const [passwordChangeBusy, setPasswordChangeBusy] = useState(false)
-  const [passwordChangeError, setPasswordChangeError] = useState('')
-  const [passwordChange, setPasswordChange] = useState({
-    current: '',
-    next: '',
-    confirm: '',
-  })
-  const [chatPinStep, setChatPinStep] = useState<'idle' | 'warn' | 'set' | 'confirm' | 'change' | 'disable' | 'forgot' | 'forgot_confirm' | 'forgot_list'>('idle')
-  const [chatPinDraft, setChatPinDraft] = useState('')
-  const [chatPinConfirm, setChatPinConfirm] = useState('')
-  const [chatPinError, setChatPinError] = useState('')
-  const [forgotPhrase, setForgotPhrase] = useState('')
-  const [lockedChatPreview, setLockedChatPreview] = useState<{ id: string; name: string }[]>([])
-  const [deletingLocks, setDeletingLocks] = useState(false)
-  const [hasChatPin, setHasChatPin] = useState(() => {
-    try {
-      return (
-        kvGet('sc_chat_lock_enabled') === '1' ||
-        !!kvGet('sc_chat_lock_local_hash') ||
-        !!kvGet('sc_chat_lock_pin')
-      )
-    } catch {
-      return false
-    }
-  })
 
   const loadBlockedContacts = useCallback(async () => {
     setBlockedLoading(true)
@@ -207,31 +142,6 @@ export function Settings({
       setToast(e?.message || 'Could not delete contact')
     } finally {
       setBlockedBusyId(null)
-    }
-  }
-
-  const changeAccountPassword = async () => {
-    if (!passwordChange.current) {
-      setPasswordChangeError('Enter your current password')
-      return
-    }
-    if (passwordChange.next.length < 8) {
-      setPasswordChangeError('Your new password must be at least 8 characters')
-      return
-    }
-    if (passwordChange.next !== passwordChange.confirm) {
-      setPasswordChangeError('The new passwords do not match')
-      return
-    }
-    setPasswordChangeBusy(true)
-    setPasswordChangeError('')
-    try {
-      await api.changePassword(passwordChange.current, passwordChange.next)
-      await onPasswordChanged()
-    } catch (e: unknown) {
-      setPasswordChangeError(e instanceof Error ? e.message : 'Could not change your password')
-    } finally {
-      setPasswordChangeBusy(false)
     }
   }
 
@@ -294,34 +204,25 @@ export function Settings({
     onClick: () => setPicker({ title, key: key as keyof S, options }),
   })
 
-  const title =
-    page === 'home'
-      ? 'Settings'
-      : page === 'profile'
-        ? 'Profile'
-        : page === 'privacy'
-          ? 'Privacy'
-          : page === 'notifications'
-            ? 'Notifications'
-            : page === 'chats'
-              ? 'Themes'
-              : page === 'storage'
-                ? 'Storage'
-                : page === 'security'
-                  ? 'Security'
-                  : page === 'language'
-                    ? 'Language'
-                    : page === 'blocked'
-                      ? 'Blocked'
-                      : page === 'mpesa'
-                        ? 'Subscription'
-                        : page === 'sponsor'
-                          ? 'Sponsor a friend'
-                          : page === 'premium'
-                            ? 'Premium'
-                            : page === 'account'
-                              ? 'Account'
-                              : 'Help'
+  const TITLES: Record<Page, string> = {
+    home: 'Settings',
+    profile: 'Profile',
+    privacy: 'Privacy',
+    notifications: 'Notifications',
+    chats: 'Chats',
+    appearance: 'Appearance',
+    storage: 'Storage & data',
+    security: 'Security',
+    sessions: 'Active sessions',
+    language: 'Language',
+    help: 'Help',
+    blocked: 'Blocked contacts',
+    premium: 'Premium',
+    mpesa: 'Subscription',
+    sponsor: 'Sponsor a friend',
+    account: 'Account',
+  }
+  const title = TITLES[page]
 
   const persistThemeToServer = async () => {
     try {
@@ -332,12 +233,11 @@ export function Settings({
   }
 
   const goBack = () => {
-    if (page === 'chats') {
-      void persistThemeToServer()
-    }
+    if (page === 'appearance') void persistThemeToServer()
     if (page === 'home') onBack()
     else if (page === 'sponsor') setPage('mpesa')
     else if (page === 'mpesa') setPage('premium')
+    else if (page === 'sessions') setPage('security')
     else setPage('home')
   }
 
@@ -350,7 +250,7 @@ export function Settings({
   return (
     <div className="flex h-full flex-col bg-gray-50">
       <ScreenHeader title={title} onBack={goBack} />
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-2">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-3">
         <AnimatePresence mode="wait">
           {page === 'home' && (
             <motion.div
@@ -358,12 +258,12 @@ export function Settings({
               initial={{ opacity: 0, x: -12 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 12 }}
-              className="space-y-5"
+              className="space-y-6"
             >
               <button
                 type="button"
                 onClick={() => setPage('profile')}
-                className="flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm"
+                className="flex w-full items-center gap-4 rounded-3xl bg-white p-4 text-left shadow-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-purple/25 dark:shadow-none dark:ring-1 dark:ring-white/[0.04]"
               >
                 <Avatar
                   contact={{
@@ -378,56 +278,60 @@ export function Settings({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-lg font-black text-ink">{s.name}</p>
                   <p className="truncate text-sm font-bold text-brand-purple">@{s.username}</p>
-                  {s.bio ? <p className="mt-0.5 truncate text-xs font-semibold text-gray-400">{s.bio}</p> : null}
+                  {s.bio ? <p className="mt-0.5 truncate text-xs font-semibold text-gray-500 dark:text-gray-400">{s.bio}</p> : null}
                 </div>
-                <ChevronRight size={20} className="text-gray-300" />
+                <ChevronRight size={20} className="text-gray-300" aria-hidden />
               </button>
 
-              <div>
-                <SectionLabel>Account</SectionLabel>
+              <section aria-labelledby="set-account">
+                <SectionLabel id="set-account">Account</SectionLabel>
                 <Card>
-                  <Row label="Profile" hint="Name, username, bio, photo" onClick={() => setPage('profile')} />
-                  <Row label="Privacy" hint="Last seen, read receipts" onClick={() => setPage('privacy')} />
-                  <Row label="Security" hint="App lock, chat PIN, password" onClick={() => setPage('security')} />
+                  <Row icon={User} label="Profile" hint="Name, username, bio, photo" onClick={() => setPage('profile')} />
+                  <Row icon={Lock} label="Privacy" hint="Last seen, read receipts" onClick={() => setPage('privacy')} />
+                  <Row icon={Ban} label="Blocked contacts" onClick={() => setPage('blocked')} />
+                  <Row icon={Shield} label="Security" hint="Password, locks, signed-in devices" onClick={() => setPage('security')} />
                 </Card>
-              </div>
+              </section>
 
-              <div>
-                <SectionLabel>Preferences</SectionLabel>
+              <section aria-labelledby="set-prefs">
+                <SectionLabel id="set-prefs">Preferences</SectionLabel>
                 <Card>
-                  <Row label="Notifications" onClick={() => setPage('notifications')} />
-                  <Row label="Themes" hint="Wallpaper, colors, liquid glass" onClick={() => setPage('chats')} />
-                  <Row label="Storage & data" onClick={() => setPage('storage')} />
-                  <Row label="Language" value={String(s.language || 'English')} onClick={() => setPage('language')} />
+                  <Row icon={Bell} label="Notifications" onClick={() => setPage('notifications')} />
+                  <Row icon={MessageSquare} label="Chats" hint="Time format, Enter to send, typing" onClick={() => setPage('chats')} />
+                  <Row icon={Palette} label="Appearance" hint="Dark mode, colors, wallpaper, font size" onClick={() => setPage('appearance')} />
+                  <Row icon={Database} label="Storage & data" onClick={() => setPage('storage')} />
+                  <Row icon={Globe} label="Language" value={String(s.language || 'English')} onClick={() => setPage('language')} />
                 </Card>
-              </div>
+              </section>
 
-              <div>
-                <SectionLabel>Customer care</SectionLabel>
+              <section aria-labelledby="set-premium">
+                <SectionLabel id="set-premium">Premium</SectionLabel>
                 <Card>
-                  <Row label="Help" onClick={() => setPage('help')} />
-                    <Row label="Privacy policy" onClick={() => openLegal('privacy')} />
-                    <Row label="User agreement" onClick={() => openLegal('terms')} />
-                    <Row label="Blocked contacts" onClick={() => setPage('blocked')} />
-                </Card>
-              </div>
-
-              <div>
-                <SectionLabel>Premium</SectionLabel>
-                <Card>
-                  <Row label="Premium features" hint="Receipts, live typing, ads, badge" onClick={() => setPage('premium')} />
+                  <Row icon={Crown} label="Premium features" hint="Receipts, live typing, ads, badge" onClick={() => setPage('premium')} />
                   <Row
+                    icon={BadgeCheck}
                     label="Membership"
                     value={((s as any).subscriptionPlan || me?.subscriptionPlan || 'pro') === 'premium' ? 'Premium' : 'Pro'}
                     onClick={() => setPage('account')}
                   />
                 </Card>
-              </div>
+              </section>
 
-              <div>
+              <section aria-labelledby="set-help">
+                <SectionLabel id="set-help">Help and legal</SectionLabel>
                 <Card>
-                  <Row label="Log out" danger onClick={() => setConfirm('logout')} />
-                  <Row label="Deactivate my account" danger onClick={() => setConfirm('delete')} />
+                  <Row icon={HelpCircle} label="Help" onClick={() => setPage('help')} />
+                  <Row icon={FileText} label="Privacy policy" onClick={() => openLegal('privacy')} />
+                  <Row icon={FileText} label="User agreement" onClick={() => openLegal('terms')} />
+                </Card>
+              </section>
+
+              <div className="space-y-3">
+                <Card>
+                  <Row icon={LogOut} label="Log out" danger onClick={() => setConfirm('logout')} />
+                </Card>
+                <Card>
+                  <Row icon={Trash2} label="Deactivate my account" danger onClick={() => setConfirm('delete')} />
                 </Card>
               </div>
 
@@ -794,51 +698,40 @@ export function Settings({
           )}
 
           {page === 'notifications' && (
-            <motion.div key="notif" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
-              <Card>
-                <Row
-                  label="Message notifications"
-                  right={
-                    <Toggle
-                      on={!!s.msgNotif}
-                      onChange={(v) => setSetting('msgNotif', v as never)}
-                      label="Messages"
-                    />
-                  }
-                />
-                
-                <Row
-                  label="Status likes"
-                  hint="When someone likes your status"
-                  right={
-                    <Toggle
-                      on={(s as any).statusLikeNotif !== false}
-                      onChange={(v) => setSetting('statusLikeNotif' as any, v as never)}
-                      label="Status likes"
-                    />
-                  }
-                />
-<Row
-                  label="Call notifications"
-                  right={
-                    <Toggle
-                      on={!!s.callNotif}
-                      onChange={(v) => setSetting('callNotif', v as never)}
-                      label="Calls"
-                    />
-                  }
-                />
-                <Row
-                  label="Status notifications"
-                  right={
-                    <Toggle
-                      on={!!s.groupNotif}
-                      onChange={(v) => setSetting('groupNotif', v as never)}
-                      label="Status"
-                    />
-                  }
-                />
-              </Card>
+            <motion.div key="notif" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} className="space-y-5">
+              <div>
+                <SectionLabel>Messages and calls</SectionLabel>
+                <Card>
+                  <Row
+                    label="Message notifications"
+                    right={<Toggle on={!!s.msgNotif} onChange={(v) => setSetting('msgNotif', v as never)} label="Messages" />}
+                  />
+                  <Row
+                    label="Call notifications"
+                    right={<Toggle on={!!s.callNotif} onChange={(v) => setSetting('callNotif', v as never)} label="Calls" />}
+                  />
+                </Card>
+              </div>
+              <div>
+                <SectionLabel>Status</SectionLabel>
+                <Card>
+                  <Row
+                    label="Status likes"
+                    hint="When someone likes your status"
+                    right={
+                      <Toggle
+                        on={(s as any).statusLikeNotif !== false}
+                        onChange={(v) => setSetting('statusLikeNotif' as any, v as never)}
+                        label="Status likes"
+                      />
+                    }
+                  />
+                  <Row
+                    label="Status notifications"
+                    right={<Toggle on={!!s.groupNotif} onChange={(v) => setSetting('groupNotif', v as never)} label="Status" />}
+                  />
+                </Card>
+              </div>
             </motion.div>
           )}
 
@@ -861,7 +754,6 @@ export function Settings({
                     />
                   }
                 />
-<Row label="Font size" {...sel('Font size', 'fontSize', Object.keys(FONT_SIZES))} />
                 <Row
                   label="Enter is send"
                   right={
@@ -894,8 +786,13 @@ export function Settings({
                   }
                 />
               </Card>
+            </motion.div>
+          )}
 
-              <Card>
+          {page === 'appearance' && (
+            <motion.div key="appearance" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} className="space-y-5">
+                            <Card>
+                <Row label="Font size" {...sel('Font size', 'fontSize', Object.keys(FONT_SIZES))} />
                 <Row
                   label="Liquid glass"
                   hint="Reflective blur on panels"
@@ -1140,6 +1037,7 @@ export function Settings({
             </motion.div>
           )}
 
+
           {page === 'storage' && (
             <motion.div key="storage" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
               <Card>
@@ -1150,538 +1048,20 @@ export function Settings({
           )}
 
           {page === 'security' && (
-            <motion.div key="sec" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} className="space-y-4 px-1">
-              {/* Locks — app lock + chat lock together */}
-              <Card>
-                <div className="border-b border-black/[0.04] px-3 pb-1 pt-3">
-                  <p className="text-[11px] font-black uppercase tracking-[0.08em] text-gray-400">Locks</p>
-                </div>
-                <Row
-                  label="App lock"
-                  hint="Require login when opening the app"
-                  right={
-                    <Toggle
-                      on={!!s.appLock}
-                      onChange={(v) => setSetting('appLock', v as never)}
-                      label="App lock"
-                    />
-                  }
-                />
-                <div className="space-y-3 border-t border-black/[0.04] px-3 py-3">
-                  <div>
-                    <p className="text-sm font-extrabold text-ink">Chat lock PIN</p>
-                    <p className="mt-1 text-xs font-semibold leading-relaxed text-gray-400">
-                      Lock individual chats from the chat menu. Keep this PIN safe.
-                    </p>
-                  </div>
-                  {!hasChatPin ? (
-                    <button
-                      type="button"
-                      className="w-full rounded-full bg-brand-purple py-3 text-sm font-extrabold text-white"
-                      onClick={() => {
-                        setChatPinError('')
-                        setChatPinDraft('')
-                        setChatPinConfirm('')
-                        setChatPinStep('warn')
-                      }}
-                    >
-                      Set chat lock PIN
-                    </button>
-                  ) : (
-                    <div className="space-y-2">
-                      <button
-                        type="button"
-                        className="w-full rounded-full bg-brand-purple py-3 text-sm font-extrabold text-white"
-                        onClick={() => {
-                          setChatPinError('')
-                          setChatPinDraft('')
-                          setChatPinConfirm('')
-                          setChatPinStep('change')
-                        }}
-                      >
-                        Change PIN
-                      </button>
-                      <button
-                        type="button"
-                        className="w-full rounded-full bg-gray-100 py-3 text-sm font-extrabold text-ink"
-                        onClick={() => {
-                          setChatPinError('')
-                          setChatPinDraft('')
-                          setChatPinStep('disable')
-                        }}
-                      >
-                        Disable chat lock for all chats
-                      </button>
-                      <button
-                        type="button"
-                        className="w-full rounded-full bg-brand-red/10 py-3 text-sm font-extrabold text-brand-red"
-                        onClick={() => {
-                          setForgotPhrase('')
-                          setChatPinError('')
-                          setChatPinStep('forgot')
-                        }}
-                      >
-                        Forgot PIN
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </Card>
+            <motion.div key="sec" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
+              <SecurityPage
+                s={s}
+                setSetting={setSetting}
+                setToast={setToast}
+                onPasswordChanged={onPasswordChanged}
+                onOpenSessions={() => setPage('sessions')}
+              />
+            </motion.div>
+          )}
 
-              {/* Account password — its own section */}
-              <Card>
-                <div className="border-b border-black/[0.04] px-3 pb-1 pt-3">
-                  <p className="text-[11px] font-black uppercase tracking-[0.08em] text-gray-400">Account</p>
-                </div>
-                <div className="space-y-3 px-3 py-3">
-                  <div>
-                    <p className="text-sm font-extrabold text-ink">Account password</p>
-                    <p className="mt-1 text-xs font-semibold leading-relaxed text-gray-400">
-                      Changing your password signs out every active device.
-                    </p>
-                  </div>
-                  {!passwordChangeOpen ? (
-                    <button
-                      type="button"
-                      className="w-full rounded-full bg-brand-purple py-3 text-sm font-extrabold text-white"
-                      onClick={() => {
-                        setPasswordChangeError('')
-                        setPasswordChange({ current: '', next: '', confirm: '' })
-                        setPasswordChangeOpen(true)
-                      }}
-                    >
-                      Change password
-                    </button>
-                  ) : (
-                    <div className="space-y-3">
-                      <input
-                        type="password"
-                        autoComplete="current-password"
-                        value={passwordChange.current}
-                        onChange={(event) => setPasswordChange((value) => ({ ...value, current: event.target.value }))}
-                        placeholder="Current password"
-                        className="h-12 w-full rounded-2xl bg-gray-100 px-4 font-semibold outline-none focus:ring-2 focus:ring-brand-purple/25"
-                      />
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        value={passwordChange.next}
-                        onChange={(event) => setPasswordChange((value) => ({ ...value, next: event.target.value }))}
-                        placeholder="New password (at least 8 characters)"
-                        className="h-12 w-full rounded-2xl bg-gray-100 px-4 font-semibold outline-none focus:ring-2 focus:ring-brand-purple/25"
-                      />
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        value={passwordChange.confirm}
-                        onChange={(event) => setPasswordChange((value) => ({ ...value, confirm: event.target.value }))}
-                        placeholder="Confirm new password"
-                        className="h-12 w-full rounded-2xl bg-gray-100 px-4 font-semibold outline-none focus:ring-2 focus:ring-brand-purple/25"
-                        onKeyDown={(event) => event.key === 'Enter' && void changeAccountPassword()}
-                      />
-                      {passwordChangeError && (
-                        <p className="text-sm font-bold text-brand-red">{passwordChangeError}</p>
-                      )}
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          disabled={passwordChangeBusy}
-                          onClick={() => setPasswordChangeOpen(false)}
-                          className="flex-1 rounded-full bg-gray-100 py-3 text-sm font-extrabold text-gray-600 disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={passwordChangeBusy}
-                          onClick={() => void changeAccountPassword()}
-                          className="flex-1 rounded-full bg-brand-purple py-3 text-sm font-extrabold text-white disabled:opacity-50"
-                        >
-                          {passwordChangeBusy ? 'Updating…' : 'Update password'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </Card>
-
-              {/* Modal: warn before set */}
-              {chatPinStep === 'warn' && (
-                <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-4 md:items-center" onClick={() => setChatPinStep('idle')}>
-                  <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem]" onClick={(e) => e.stopPropagation()}>
-                    <p className="text-lg font-black text-ink">Before you set a PIN</p>
-                    <p className="mt-2 text-sm font-semibold leading-relaxed text-gray-500">
-                      If you lose this PIN, locked chats stay locked. The only recovery is to permanently delete every locked chat on this device.
-                    </p>
-                    <button
-                      type="button"
-                      className="mt-5 w-full rounded-full bg-brand-purple py-3.5 text-sm font-extrabold text-white"
-                      onClick={() => setChatPinStep('set')}
-                    >
-                      I understand
-                    </button>
-                    <button
-                      type="button"
-                      className="mt-2 w-full rounded-full py-3 text-sm font-extrabold text-gray-500"
-                      onClick={() => setChatPinStep('idle')}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {chatPinStep === 'set' && (
-                <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-4 md:items-center" onClick={() => setChatPinStep('idle')}>
-                  <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem]" onClick={(e) => e.stopPropagation()}>
-                    <p className="text-lg font-black text-ink">Choose a PIN</p>
-                    <p className="mt-1 text-xs font-semibold text-gray-400">4 to 8 digits</p>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={8}
-                      value={chatPinDraft}
-                      onChange={(e) => {
-                        setChatPinDraft(e.target.value.replace(/\D/g, '').slice(0, 8))
-                        setChatPinError('')
-                      }}
-                      className="mt-4 w-full rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-center text-lg font-black tracking-[0.35em] outline-none focus:border-brand-purple"
-                      placeholder="••••"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      disabled={chatPinDraft.length < 4}
-                      className="mt-4 w-full rounded-full bg-brand-purple py-3.5 text-sm font-extrabold text-white disabled:opacity-40"
-                      onClick={() => {
-                        setChatPinConfirm('')
-                        setChatPinStep('confirm')
-                      }}
-                    >
-                      Continue
-                    </button>
-                    <button type="button" className="mt-2 w-full py-3 text-sm font-extrabold text-gray-500" onClick={() => setChatPinStep('idle')}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {chatPinStep === 'confirm' && (
-                <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-4 md:items-center">
-                  <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem]">
-                    <p className="text-lg font-black text-ink">Confirm PIN</p>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={8}
-                      value={chatPinConfirm}
-                      onChange={(e) => {
-                        setChatPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 8))
-                        setChatPinError('')
-                      }}
-                      className="mt-4 w-full rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-center text-lg font-black tracking-[0.35em] outline-none focus:border-brand-purple"
-                      placeholder="••••"
-                      autoFocus
-                    />
-                    {chatPinError ? <p className="mt-2 text-center text-xs font-bold text-brand-red">{chatPinError}</p> : null}
-                    <button
-                      type="button"
-                      disabled={chatPinConfirm.length < 4}
-                      className="mt-4 w-full rounded-full bg-brand-purple py-3.5 text-sm font-extrabold text-white disabled:opacity-40"
-                      onClick={() => {
-                        if (chatPinConfirm !== chatPinDraft) {
-                          setChatPinError('PINs do not match')
-                          return
-                        }
-                        void (async () => {
-                          try {
-                            await api.setChatLockPin(chatPinDraft)
-                            const { saveLocalPinHash } = await import('../lib/chatLock')
-                            await saveLocalPinHash(chatPinDraft)
-                            setHasChatPin(true)
-                            setChatPinStep('idle')
-                            setChatPinDraft('')
-                            setChatPinConfirm('')
-                            setToast('Chat lock PIN saved')
-                          } catch (e: any) {
-                            setChatPinError(e?.message || 'Could not save PIN')
-                          }
-                        })()
-                      }}
-                    >
-                      Save PIN
-                    </button>
-                    <button type="button" className="mt-2 w-full py-3 text-sm font-extrabold text-gray-500" onClick={() => setChatPinStep('set')}>
-                      Back
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {chatPinStep === 'change' && (
-                <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-4 md:items-center" onClick={() => setChatPinStep('idle')}>
-                  <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem]" onClick={(e) => e.stopPropagation()}>
-                    <p className="text-lg font-black text-ink">Change PIN</p>
-                    <p className="mt-1 text-xs font-semibold text-gray-400">Current PIN, then new PIN</p>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={8}
-                      value={chatPinDraft}
-                      onChange={(e) => {
-                        setChatPinDraft(e.target.value.replace(/\D/g, '').slice(0, 8))
-                        setChatPinError('')
-                      }}
-                      className="mt-4 w-full rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-center text-lg font-black tracking-[0.35em] outline-none focus:border-brand-purple"
-                      placeholder="Current PIN"
-                      autoFocus
-                    />
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={8}
-                      value={chatPinConfirm}
-                      onChange={(e) => {
-                        setChatPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 8))
-                        setChatPinError('')
-                      }}
-                      className="mt-2 w-full rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-center text-lg font-black tracking-[0.35em] outline-none focus:border-brand-purple"
-                      placeholder="New PIN"
-                    />
-                    {chatPinError ? <p className="mt-2 text-center text-xs font-bold text-brand-red">{chatPinError}</p> : null}
-                    <button
-                      type="button"
-                      className="mt-4 w-full rounded-full bg-brand-purple py-3.5 text-sm font-extrabold text-white"
-                      onClick={() => {
-                        void (async () => {
-                          try {
-                            let ok = false
-                            try {
-                              await api.verifyChatLockPin(chatPinDraft)
-                              ok = true
-                            } catch {
-                              const { verifyLocalPin } = await import('../lib/chatLock')
-                              ok = await verifyLocalPin(chatPinDraft)
-                            }
-                            if (!ok) {
-                              setChatPinError('Current PIN is wrong')
-                              return
-                            }
-                            if (chatPinConfirm.length < 4) {
-                              setChatPinError('New PIN must be at least 4 digits')
-                              return
-                            }
-                            await api.setChatLockPin(chatPinConfirm)
-                            const { saveLocalPinHash } = await import('../lib/chatLock')
-                            await saveLocalPinHash(chatPinConfirm)
-                            setHasChatPin(true)
-                            setChatPinStep('idle')
-                            setChatPinDraft('')
-                            setChatPinConfirm('')
-                            setToast('PIN updated')
-                          } catch {
-                            setChatPinError('Could not update PIN')
-                          }
-                        })()
-                      }}
-                    >
-                      Save new PIN
-                    </button>
-                    <button type="button" className="mt-2 w-full py-3 text-sm font-extrabold text-gray-500" onClick={() => setChatPinStep('idle')}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {chatPinStep === 'disable' && (
-                <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-4 md:items-center" onClick={() => setChatPinStep('idle')}>
-                  <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem]" onClick={(e) => e.stopPropagation()}>
-                    <p className="text-lg font-black text-ink">Disable chat lock</p>
-                    <p className="mt-1 text-xs font-semibold text-gray-400">Enter PIN to unlock all chats and remove the lock PIN</p>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={8}
-                      value={chatPinDraft}
-                      onChange={(e) => {
-                        setChatPinDraft(e.target.value.replace(/\D/g, '').slice(0, 8))
-                        setChatPinError('')
-                      }}
-                      className="mt-4 w-full rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-center text-lg font-black tracking-[0.35em] outline-none focus:border-brand-purple"
-                      placeholder="PIN"
-                      autoFocus
-                    />
-                    {chatPinError ? <p className="mt-2 text-center text-xs font-bold text-brand-red">{chatPinError}</p> : null}
-                    <button
-                      type="button"
-                      className="mt-4 w-full rounded-full bg-brand-red py-3.5 text-sm font-extrabold text-white"
-                      onClick={() => {
-                        void (async () => {
-                          try {
-                            try {
-                              await api.clearChatLock(chatPinDraft)
-                            } catch (e: any) {
-                              const { verifyLocalPin } = await import('../lib/chatLock')
-                              if (!(await verifyLocalPin(chatPinDraft))) {
-                                setChatPinError(e?.message || 'Wrong PIN')
-                                return
-                              }
-                            }
-                            const { clearLocalChatLock } = await import('../lib/chatLock')
-                            clearLocalChatLock()
-                            kvRemove('sc_chats_locked')
-                            setHasChatPin(false)
-                            setChatPinStep('idle')
-                            setChatPinDraft('')
-                            setToast('Chat lock disabled')
-                          } catch {
-                            setChatPinError('Could not disable')
-                          }
-                        })()
-                      }}
-                    >
-                      Disable chat lock
-                    </button>
-                    <button type="button" className="mt-2 w-full py-3 text-sm font-extrabold text-gray-500" onClick={() => setChatPinStep('idle')}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {chatPinStep === 'forgot' && (
-                <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-4 md:items-center" onClick={() => setChatPinStep('idle')}>
-                  <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem]" onClick={(e) => e.stopPropagation()}>
-                    <p className="text-lg font-black text-brand-red">Forgot PIN</p>
-                    <p className="mt-2 text-sm font-semibold leading-relaxed text-gray-500">
-                      Continuing permanently deletes all locked chats from this device and clears your chat lock PIN. This cannot be undone.
-                    </p>
-                    <button
-                      type="button"
-                      className="mt-5 w-full rounded-full bg-brand-red py-3.5 text-sm font-extrabold text-white"
-                      onClick={() => {
-                        setForgotPhrase('')
-                        setChatPinStep('forgot_confirm')
-                      }}
-                    >
-                      I understand
-                    </button>
-                    <button type="button" className="mt-2 w-full py-3 text-sm font-extrabold text-gray-500" onClick={() => setChatPinStep('idle')}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {chatPinStep === 'forgot_confirm' && (
-                <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-4 md:items-center">
-                  <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem]">
-                    <p className="text-lg font-black text-ink">Confirm deletion</p>
-                    <p className="mt-2 text-xs font-semibold text-gray-500">
-                      Type <span className="font-black text-ink">delete all my locked chats</span> exactly
-                    </p>
-                    <input
-                      type="text"
-                      value={forgotPhrase}
-                      onChange={(e) => {
-                        setForgotPhrase(e.target.value)
-                        setChatPinError('')
-                      }}
-                      className="mt-3 w-full rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm font-semibold outline-none focus:border-brand-purple"
-                      placeholder="delete all my locked chats"
-                      autoFocus
-                    />
-                    {chatPinError ? <p className="mt-2 text-xs font-bold text-brand-red">{chatPinError}</p> : null}
-                    <button
-                      type="button"
-                      className="mt-4 w-full rounded-full bg-brand-red py-3.5 text-sm font-extrabold text-white"
-                      onClick={() => {
-                        if (forgotPhrase.trim().toLowerCase() !== 'delete all my locked chats') {
-                          setChatPinError('Phrase does not match')
-                          return
-                        }
-                        // Build list of locked chats for final screen
-                        let locks: Record<string, unknown> = {}
-                        try {
-                          locks = JSON.parse(kvGet('sc_chat_locks') || '{}')
-                        } catch { /* */ }
-                        const ids = Object.keys(locks).filter((k) => locks[k])
-                        const chats = (typeof window !== 'undefined' && (window as any).__sc_chats_snap) || []
-                        const preview = ids.map((id) => {
-                          const row = (chats as any[]).find(
-                            (c: any) => String(c.contactId) === id || String(c.conversationId) === id,
-                          )
-                          const name = (row?.name || row?.savedName || '').trim()
-                          return { id, name: name || `Chat ${id.slice(-6)}` }
-                        })
-                        setLockedChatPreview(preview)
-                        setChatPinStep('forgot_list')
-                      }}
-                    >
-                      Continue
-                    </button>
-                    <button type="button" className="mt-2 w-full py-3 text-sm font-extrabold text-gray-500" onClick={() => setChatPinStep('idle')}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {chatPinStep === 'forgot_list' && (
-                <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-4 md:items-center">
-                  <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem]">
-                    <p className="text-lg font-black text-ink">You are about to delete the following chats</p>
-                    <ul className="mt-3 max-h-48 space-y-2 overflow-y-auto rounded-2xl bg-gray-50 p-3">
-                      {lockedChatPreview.length === 0 ? (
-                        <li className="text-sm font-semibold text-gray-400">No locked chats found</li>
-                      ) : (
-                        lockedChatPreview.map((c) => (
-                          <li key={c.id} className="truncate text-sm font-extrabold text-ink">
-                            {c.name}
-                          </li>
-                        ))
-                      )}
-                    </ul>
-                    <button
-                      type="button"
-                      disabled={deletingLocks}
-                      className="mt-4 w-full rounded-full bg-brand-red py-3.5 text-sm font-extrabold text-white disabled:opacity-50"
-                      onClick={async () => {
-                        setDeletingLocks(true)
-                        const ids = lockedChatPreview.map((c) => c.id)
-                        const n = ids.length
-                        try {
-                          // Store handles server delete → cache clear → home feed remove
-                          window.dispatchEvent(new CustomEvent('sc:delete-locked-chats', { detail: { ids } }))
-                          kvRemove('sc_chat_lock_pin')
-                          kvRemove('sc_chat_locks')
-                          kvRemove('sc_chats_locked')
-                          setHasChatPin(false)
-                          setChatPinStep('idle')
-                          setForgotPhrase('')
-                          setLockedChatPreview([])
-                          setToast(`${n} chat${n === 1 ? '' : 's'} deleted successfully`)
-                        } catch {
-                          setToast('Could not finish deleting')
-                        } finally {
-                          setDeletingLocks(false)
-                        }
-                      }}
-                    >
-                      {deletingLocks ? 'Deleting…' : 'Delete'}
-                    </button>
-                    <button
-                      type="button"
-                      className="mt-2 w-full py-3 text-sm font-extrabold text-gray-500"
-                      onClick={() => setChatPinStep('idle')}
-                    >
-                      Exit
-                    </button>
-                  </div>
-                </div>
-              )}
+          {page === 'sessions' && (
+            <motion.div key="sessions" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
+              <SessionsPage setToast={setToast} />
             </motion.div>
           )}
 
@@ -2613,7 +1993,7 @@ export function Settings({
                     try {
                       await api.deactivateAccount(deletePassword)
                       setConfirm(null)
-                      setToast('Account deleted')
+                      setToast('Account deactivated')
                       onLogout()
                     } catch (e: any) {
                       const msg = e?.message || 'Could not deactivate account'
@@ -2629,7 +2009,7 @@ export function Settings({
                     }
                   }}
                 >
-                  {deletingAccount ? 'Deleting…' : 'Delete permanently'}
+                  {deletingAccount ? 'Deactivating…' : 'Deactivate account'}
                 </PrimaryButton>
               </>
             )}

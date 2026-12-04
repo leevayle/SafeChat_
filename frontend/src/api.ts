@@ -1004,6 +1004,17 @@ function meId(): string {
   return getStoredUser()?.id || ''
 }
 
+/** One signed-in device, as returned by GET /auth/sessions. */
+export type ApiSession = {
+  id: string
+  device_type: 'mobile' | 'tablet' | 'desktop'
+  label: string
+  ip: string | null
+  created_at: string | null
+  last_active_at: string | null
+  is_current: boolean
+}
+
 export const api = {
   supportTickets: async (page = 1, pageSize = 25) => {
     const data = await req<{ items: SupportTicketData[]; total: number; page: number; page_size: number }>(
@@ -1180,6 +1191,17 @@ export const api = {
         new_password: newPassword,
       }),
     }),
+
+  activeSessions: async (): Promise<ApiSession[]> => {
+    const data = await req<{ sessions?: ApiSession[] }>('/api/v1/auth/sessions')
+    return data?.sessions || []
+  },
+
+  signOutSession: async (id: string) =>
+    req<any>(`/api/v1/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  signOutOtherSessions: async () =>
+    req<any>('/api/v1/auth/sessions/revoke-others', { method: 'POST' }),
 
   logout: async () => {
     const rt = refreshToken()
