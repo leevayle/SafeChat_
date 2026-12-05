@@ -1,6 +1,6 @@
 import { Component, createContext, type CSSProperties, useCallback, useContext, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
 import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Inbox, LoaderCircle, X } from 'lucide-react'
-import { api } from './api'
+import { ORIGIN, api } from './api'
 
 /* ---------- formatting ---------- */
 export const fmtDate = (v?: string | null) => {
@@ -82,6 +82,7 @@ const TONES: Record<string, string> = {
   good: 'active paid resolved approved completed online premium',
   warn: 'pending pending_review in_progress under_review open queued running replied',
   bad: 'banned failed rejected deleted',
+  info: 'admin superadmin',
 }
 export const tone = (s?: string | null) =>
   Object.entries(TONES).find(([, v]) => v.split(' ').includes(s ?? ''))?.[0] ?? 'mute'
@@ -96,15 +97,38 @@ export const PageHead = ({ eyebrow, title, sub, action }: { eyebrow: string; tit
   </header>
 )
 
-export const Avatar = ({ name, online }: { name?: string | null; online?: boolean }) => (
-  <span className="avatar" aria-hidden>{(name || '?').trim().charAt(0).toUpperCase()}{online && <i className="dot" />}</span>
-)
+/** Profile photo URLs may be absolute, data: URLs, or paths relative to the API server. */
+export const photoSrc = (p?: string | null) => (!p ? '' : /^(https?:|data:|blob:)/i.test(p) ? p : `${ORIGIN}${p.startsWith('/') ? '' : '/'}${p}`)
 
-export function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { id: T; label: string }[] }) {
+export const Avatar = ({ name, online, photo, size }: { name?: string | null; online?: boolean; photo?: string | null; size?: 'sm' | 'big' | 'xl' }) => {
+  const [broken, setBroken] = useState(false)
+  const src = photoSrc(photo)
+  return (
+    <span className={`avatar ${size ?? ''}`} aria-hidden>
+      {src && !broken ? <img src={src} alt="" loading="lazy" onError={() => setBroken(true)} /> : (name || '?').trim().charAt(0).toUpperCase()}
+      {online && <i className="dot" />}
+    </span>
+  )
+}
+
+/** Page-level tabs (underline style) with optional attention counts. */
+export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { id: T; label: string; icon?: ReactNode; n?: number }[] }) {
+  return (
+    <div className="tabs" role="tablist">
+      {tabs.map((t) => (
+        <button key={t.id} role="tab" aria-selected={t.id === value} className={t.id === value ? 'on' : ''} onClick={() => onChange(t.id)}>
+          {t.icon}{t.label}{!!t.n && <span className="n">{t.n}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { id: T; label: string; n?: number }[] }) {
   return (
     <div className="seg" role="tablist">
       {options.map((o) => (
-        <button key={o.id} role="tab" aria-selected={o.id === value} className={o.id === value ? 'on' : ''} onClick={() => onChange(o.id)}>{o.label}</button>
+        <button key={o.id} role="tab" aria-selected={o.id === value} className={o.id === value ? 'on' : ''} onClick={() => onChange(o.id)}>{o.label}{!!o.n && <span className="n">{o.n}</span>}</button>
       ))}
     </div>
   )
@@ -233,3 +257,10 @@ export function SkTable({ cols, rows = 6 }: { cols: SkCol[]; rows?: number }) {
 export const SkPager = () => (
   <div className="pager" aria-hidden><Sk w={92} h={12} /><div className="row" style={{ gap: 4 }}><Sk w={34} h={34} r={11} /><Sk w={34} h={34} r={11} /></div></div>
 )
+
+/** Value that only changes after the user stops typing for `ms`. */
+export function useDebounced<T>(value: T, ms = 300) {
+  const [v, setV] = useState(value)
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t) }, [value, ms])
+  return v
+}

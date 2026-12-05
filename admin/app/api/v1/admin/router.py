@@ -241,6 +241,9 @@ async def list_users(
     q: str | None = Query(default=None, max_length=100),
     status: str | None = Query(default=None),
     plan: Literal["pro", "premium"] | None = Query(default=None),
+    role: Literal["staff"] | None = Query(
+        default=None, description="staff = administrators and superadmins"
+    ),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
     user: dict = Depends(require_roles(Role.ADMIN)),
@@ -249,6 +252,8 @@ async def list_users(
     now = datetime.now(timezone.utc)
     filters: dict = {}
     conditions = []
+    if role == "staff":
+        filters["account_role"] = {"$in": [Role.ADMIN.value, Role.SUPER_ADMIN.value]}
     if status:
         if status not in {"active", "deactivated", "banned", "pending_review", "deleted"}:
             raise ValidationError("Invalid account status filter")

@@ -58,6 +58,8 @@ def ended_message(session: Optional[dict[str, Any]]) -> str:
     if session and session.get("revoked_reason") == "device_limit":
         label = LABELS.get(session_class(session), "device")
         return f"You were signed out because your account was signed in on another {label}."
+    if session and session.get("revoked_reason") == "user_revoked":
+        return "You were signed out from another device."
     return "Session not found or revoked"
 
 
@@ -110,3 +112,84 @@ async def enforce_session_limits(db: Any, user_id: str, now: Optional[datetime] 
         }
     )
     return [s["sid"] for s in losers if s.get("sid")]
+
+
+# ---------------------------------------------------------------------------
+# Active-sessions screen helpers
+# ---------------------------------------------------------------------------
+
+_BROWSERS = (
+    ("Edge", re.compile(r"edg(?:e|a|ios)?/", re.I)),
+    ("Opera", re.compile(r"opr/|opera", re.I)),
+    ("Samsung Internet", re.compile(r"samsungbrowser", re.I)),
+    ("Firefox", re.compile(r"firefox|fxios", re.I)),
+    ("Chrome", re.compile(r"chrome|crios", re.I)),
+    ("Safari", re.compile(r"safari", re.I)),
+)
+_SYSTEMS = (
+    ("iPhone", re.compile(r"iphone|ipod", re.I)),
+    ("iPad", re.compile(r"ipad", re.I)),
+    ("Android", re.compile(r"android", re.I)),
+    ("Windows", re.compile(r"windows", re.I)),
+    ("macOS", re.compile(r"macintosh|mac os x", re.I)),
+    ("Linux", re.compile(r"linux|x11", re.I)),
+)
+
+
+def describe_device(user_agent: Optional[str], device_name: Optional[str] = None) -> str:
+    """Short, human label such as "Chrome on Windows" for a stored session."""
+    ua = user_agent or ""
+    browser = next((name for name, rx in _BROWSERS if rx.search(ua)), None)
+    system = next((name for name, rx in _SYSTEMS if rx.search(ua)), None)
+    if browser and system:
+        return f"{browser} on {system}"
+    if browser or system:
+        return browser or system  # type: ignore[return-value]
+    name = (device_name or "").strip()
+    return name if name and name.lower() != "web" else "Unknown device"
+
+
+def mask_ip(ip: Optional[str]) -> Optional[str]:
+    """Hide the host part of an address so the list helps recognition, not tracking."""
+    if not ip:
+        return None
+    if ":" in ip:  # IPv6
+        parts = [p for p in ip.split(":") if p]
+        return ":".join(parts[:2]) + ":…" if parts else None
+    parts = ip.split(".")
+    if len(parts) == 4:
+        return f"{parts[0]}.{parts[1]}.x.x"
+    return None
+
+
+def _aware(value: Any) -> Optional[datetime]:
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def activity_ts(session: dict[str, Any]) -> float:
+    """Most recent sign of life for a session (last refresh, else creation)."""
+    when = _aware(session.get("last_used_at")) or _aware(session.get("created_at"))
+    return when.timestamp() if when else 0.0
+
+
+def session_public_id(session: dict[str, Any]) -> str:
+    """Identifier the client uses to refer to a session (older rows have no sid)."""
+    return str(session.get("sid") or session.get("_id"))
+
+
+def public_session(session: dict[str, Any], current_sid: Optional[str]) -> dict[str, Any]:
+    """Shape of one row on the Active sessions screen. Never includes tokens."""
+    created = _aware(session.get("created_at"))
+    last = _aware(session.get("last_used_at")) or created
+    sid = session.get("sid")
+    return {
+        "id": session_public_id(session),
+        "device_type": session_class(session),
+        "label": describe_device(session.get("user_agent"), session.get("device_name")),
+        "ip": mask_ip(session.get("ip_address")),
+        "created_at": created.isoformat() if created else None,
+        "last_active_at": last.isoformat() if last else None,
+        "is_current": bool(current_sid and sid and sid == current_sid),
+    }

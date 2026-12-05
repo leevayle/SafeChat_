@@ -13,7 +13,10 @@ from app.services.auth_service import AuthService
 from app.core.exceptions import (
     success_response,
     UnauthorizedError,
+    NotFoundError,
+    ValidationError,
 )
+from app.services.session_policy import public_session, activity_ts, session_public_id
 from app.core.config import settings
 from app.api.deps import get_current_user
 from app.core.security import hash_password, verify_password, decode_token
@@ -506,3 +509,109 @@ async def change_password(
         "Password changed. Sign in again with your new password.",
         {"revoked_sessions": sessions.modified_count},
     )
+
+
+
+# ---------------------------------------------------------------------------
+# Active sessions: see where the account is signed in, and sign devices out.
+# At most three sessions are live at once (phone, tablet, computer).
+# ---------------------------------------------------------------------------
+
+
+def _is_live(session: dict, now: datetime) -> bool:
+    expires = session.get("expires_at")
+    if not isinstance(expires, datetime):
+        return True
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    return expires > now
+
+
+async def _live_sessions(db, user_id: str) -> list[dict]:
+    now = datetime.now(timezone.utc)
+    rows = [s async for s in db.sessions.find({"user_id": user_id, "revoked": False})]
+    return [s for s in rows if _is_live(s, now)]
+
+
+async def _close_sockets(user_id: str, sids: set[str]) -> None:
+    """Drop the live websockets of signed-out devices right away."""
+    if not sids:
+        return
+    try:
+        from app.websocket.manager import manager
+
+        await manager.close_sessions(user_id, sids)
+    except Exception:
+        pass
+
+
+@router.get("/sessions")
+async def list_sessions(user: dict = Depends(get_current_user)):
+    db = get_database()
+    current = user.get("sid")
+    rows = await _live_sessions(db, user["id"])
+    rows.sort(
+        key=lambda s: (not (current and s.get("sid") == current), -activity_ts(s))
+    )
+    return {"sessions": [public_session(s, current) for s in rows]}
+
+
+@router.post("/sessions/revoke-others")
+async def revoke_other_sessions(user: dict = Depends(get_current_user)):
+    db = get_database()
+    current = user.get("sid")
+    now = datetime.now(timezone.utc)
+    others = [s for s in await _live_sessions(db, user["id"]) if not (current and s.get("sid") == current)]
+    if others:
+        await db.sessions.update_many(
+            {"_id": {"$in": [s["_id"] for s in others]}, "revoked": False},
+            {"$set": {"revoked": True, "revoked_at": now, "revoked_reason": "user_revoked"}},
+        )
+        await db.user_activity_logs.insert_one(
+            {
+                "user_id": user["id"],
+                "event_type": "auth",
+                "action": "sessions_revoked",
+                "resource_type": "session",
+                "resource_id": current or user["id"],
+                "timestamp": now,
+                "metadata": {"revoked_sessions": len(others)},
+            }
+        )
+        await _close_sockets(user["id"], {s["sid"] for s in others if s.get("sid")})
+    return success_response(
+        "Signed out of your other devices",
+        {"revoked_sessions": len(others)},
+    )
+
+
+@router.delete("/sessions/{session_id}")
+async def revoke_session(session_id: str, user: dict = Depends(get_current_user)):
+    db = get_database()
+    current = user.get("sid")
+    if current and session_id == current:
+        raise ValidationError("This is the device you are using. Use Log out instead.")
+    target = next(
+        (s for s in await _live_sessions(db, user["id"]) if session_public_id(s) == session_id),
+        None,
+    )
+    if not target:
+        raise NotFoundError("That device is already signed out")
+    now = datetime.now(timezone.utc)
+    await db.sessions.update_one(
+        {"_id": target["_id"], "revoked": False},
+        {"$set": {"revoked": True, "revoked_at": now, "revoked_reason": "user_revoked"}},
+    )
+    await db.user_activity_logs.insert_one(
+        {
+            "user_id": user["id"],
+            "event_type": "auth",
+            "action": "session_revoked",
+            "resource_type": "session",
+            "resource_id": session_id,
+            "timestamp": now,
+            "metadata": {"device_type": target.get("device_type")},
+        }
+    )
+    await _close_sockets(user["id"], {target["sid"]} if target.get("sid") else set())
+    return success_response("Device signed out", {"id": session_id})

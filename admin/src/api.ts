@@ -3,7 +3,7 @@ import { detectDeviceType } from './device'
 
 export type Envelope<T> = { success?: boolean; message?: string; data: T }
 export type Paged<T> = { items: T[]; total: number; page: number; page_size: number }
-export type Admin = { username: string; role: 'ADMIN' | 'SUPER_ADMIN'; display_name?: string }
+export type Admin = { id?: string; username: string; role: 'ADMIN' | 'SUPER_ADMIN'; display_name?: string }
 
 function normalize(value: string | undefined): string {
   const raw = value?.trim()
@@ -17,6 +17,8 @@ function normalize(value: string | undefined): string {
 
 // In dev the Vite proxy forwards /api, so no CORS is involved.
 const BASE = import.meta.env.DEV ? '' : normalize(import.meta.env.VITE_API_URL)
+/** Where relative media URLs (profile photos, uploads) live. Empty in dev, where Vite proxies /api. */
+export const ORIGIN = import.meta.env.DEV ? '' : (() => { try { return new URL(BASE).origin } catch { return '' } })()
 let token = ''
 let refreshing: Promise<boolean> | null = null
 
@@ -68,14 +70,14 @@ export const qs = (params: Record<string, string | number | undefined | null>) =
   return out ? `?${out}` : ''
 }
 
-function toAdmin(user: { username: string; display_name?: string; account_role?: string }): Admin {
+function toAdmin(user: { id?: string; username: string; display_name?: string; account_role?: string }): Admin {
   if (user.account_role !== 'ADMIN' && user.account_role !== 'SUPER_ADMIN')
     throw new Error('This account does not have administrator access.')
-  return { username: user.username, role: user.account_role, display_name: user.display_name }
+  return { id: user.id, username: user.username, role: user.account_role, display_name: user.display_name }
 }
 
 export async function login(username: string, password: string): Promise<Admin> {
-  const data = await post<{ access_token: string; user: { username: string; display_name?: string; account_role?: string } }>(
+  const data = await post<{ access_token: string; user: { id?: string; username: string; display_name?: string; account_role?: string } }>(
     '/auth/login', { username, password, device_name: 'SafeChat Admin Portal', device_type: detectDeviceType() },
   )
   const admin = toAdmin(data.user) // throws for non-admins before the token is kept
@@ -87,7 +89,7 @@ export async function login(username: string, password: string): Promise<Admin> 
 export async function restoreSession(): Promise<Admin | null> {
   if (!(await refresh())) return null
   try {
-    const me = await api<{ username: string; display_name?: string; account_role?: string }>('/auth/me')
+    const me = await api<{ id?: string; username: string; display_name?: string; account_role?: string }>('/auth/me')
     return toAdmin(me)
   } catch { token = ''; return null }
 }

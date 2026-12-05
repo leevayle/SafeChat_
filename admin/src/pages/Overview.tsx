@@ -1,11 +1,17 @@
 import { Fragment } from 'react'
-import { CreditCard, Flag, LifeBuoy, RefreshCw, UserCheck, UserCog, Users, Wifi, Crown } from 'lucide-react'
+import { ArchiveRestore, CreditCard, Crown, Flag, LifeBuoy, MessagesSquare, RefreshCw, UserCheck, UserCog, Users, Wifi } from 'lucide-react'
 import type { Go } from '../App'
 import type { Health, Overview as O } from '../types'
-import { Busy, ErrorBox, PageHead, Pill, Sk, ago, num } from '../ui'
+import { Busy, ErrorBox, Pill, Sk, ago, num } from '../ui'
 
-export function Overview({ ov, health, error, reload, go }: { ov: O | null; health: Health | null; error: string; reload: () => void; go: Go }) {
-  const head = <PageHead eyebrow="MONITORING" title="Overview" sub="Your platform at a glance." action={<button className="btn" onClick={reload}><RefreshCw size={16} />Refresh</button>} />
+export function Overview({ ov, health, error, reload, go, name, greeting }: { ov: O | null; health: Health | null; error: string; reload: () => void; go: Go; name: string; greeting: string }) {
+  const open = (ov?.support_tickets_open ?? 0) + (ov?.reports_open ?? 0) + (ov?.users.pending_review ?? 0)
+  const head = (
+    <header className="hero">
+      <div><h1>{greeting}, {name.split(' ')[0]}</h1><p>{!ov ? 'Checking in on your platform…' : open ? `${open} ${open === 1 ? 'item needs' : 'items need'} your attention today.` : 'Nothing is waiting on you. Everything looks calm.'}</p></div>
+      <button className="btn" onClick={reload}><RefreshCw size={16} />Refresh</button>
+    </header>
+  )
   if (!ov) return <>{head}{error ? <ErrorBox text={error} retry={reload} /> : <OverviewSkeleton />}</>
   const u = ov.users
   const parts = [
@@ -51,10 +57,10 @@ export function Overview({ ov, health, error, reload, go }: { ov: O | null; heal
         <section className="card card-pad">
           <h3>Needs attention</h3>
           <div className="attn">
-            <button onClick={() => go('support')}><LifeBuoy size={18} />Open support tickets<b>{num(ov.support_tickets_open)}</b></button>
-            <button onClick={() => go('reports')}><Flag size={18} />Open reports<b>{num(ov.reports_open)}</b></button>
-            <button onClick={() => go('users', { status: 'pending_review' })}><UserCheck size={18} />Accounts pending review<b>{num(u.pending_review)}</b></button>
-            <button onClick={() => go('access')}><UserCog size={18} />Admin access requests<b>→</b></button>
+            <button className={ov.support_tickets_open ? 'hot' : ''} onClick={() => go('support')}><span className="chip-icon"><LifeBuoy size={17} /></span>Open support tickets<b>{num(ov.support_tickets_open)}</b></button>
+            <button className={ov.reports_open ? 'hot' : ''} onClick={() => go('reports')}><span className="chip-icon"><Flag size={17} /></span>Open reports<b>{num(ov.reports_open)}</b></button>
+            <button className={u.pending_review ? 'hot' : ''} onClick={() => go('users', { status: 'pending_review' })}><span className="chip-icon"><UserCheck size={17} /></span>Accounts pending review<b>{num(u.pending_review)}</b></button>
+            <button onClick={() => go('admins', { tab: 'requests' })}><span className="chip-icon"><UserCog size={17} /></span>Admin access requests<b>→</b></button>
           </div>
         </section>
         <section className="card card-pad">
@@ -68,6 +74,15 @@ export function Overview({ ov, health, error, reload, go }: { ov: O | null; heal
           ) : <HealthSkeleton />}
         </section>
       </div>
+      <section className="card card-pad reveal mt">
+        <h3>Quick actions</h3>
+        <div className="quick">
+          <button onClick={() => go('admins', { tab: 'chat' })}><span className="chip-icon"><MessagesSquare size={18} /></span>Open my chats<small>Read and reply as yourself</small></button>
+          <button onClick={() => go('users')}><span className="chip-icon"><Users size={18} /></span>Find a user<small>Search, manage, recover</small></button>
+          <button onClick={() => go('payments')}><span className="chip-icon"><CreditCard size={18} /></span>Review payments<small>{num(ov.payments.total)} in total</small></button>
+          <button onClick={() => go('backups')}><span className="chip-icon"><ArchiveRestore size={18} /></span>Create a backup<small>Point-in-time archive</small></button>
+        </div>
+      </section>
     </>
   )
 }

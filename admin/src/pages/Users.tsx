@@ -1,24 +1,27 @@
 import { useEffect, useState } from 'react'
-import { Ban, Copy, Crown, KeyRound, LogOut, MoreHorizontal, Power, Search, ShieldCheck, ShieldOff, UserCheck } from 'lucide-react'
+import { Ban, Copy, Crown, KeyRound, LogOut, Power, Search, ShieldCheck, ShieldOff, UserCheck } from 'lucide-react'
 import { patch, post, qs, type Admin, type Paged } from '../api'
 import type { UserRow } from '../types'
-import { ActionDialog, Avatar, Empty, ErrorBox, Modal, PageHead, Pager, Pill, SkPager, SkTable, ago, fmtDate, useFetch, useToast, type SkCol } from '../ui'
+import { ActionDialog, Avatar, Empty, ErrorBox, Modal, PageHead, Pager, Pill, Seg, SkPager, SkTable, ago, fmtDate, label, useDebounced, useFetch, useToast, type SkCol } from '../ui'
 
-const SK: SkCol[] = [{ h: 'User', kind: 'user' }, { h: 'Contact', kind: 'two' }, { h: 'Role', kind: 'pill' }, { h: 'Status', kind: 'pill' }, { h: 'Plan', kind: 'pillsub' }, { h: 'Joined', kind: 'short' }, { h: 'Last seen', kind: 'short' }, { kind: 'icon' }]
+const SK: SkCol[] = [{ h: 'User', kind: 'user' }, { h: 'Contact', kind: 'two' }, { h: 'Role', kind: 'pill' }, { h: 'Status', kind: 'pill' }, { h: 'Plan', kind: 'pillsub' }, { h: 'Joined', kind: 'short' }, { h: 'Last seen', kind: 'short' }]
 
 type Act = { kind: 'status'; to: 'active' | 'deactivated' | 'banned' } | { kind: 'plan' } | { kind: 'sessions' } | { kind: 'reset' } | { kind: 'request-admin' } | { kind: 'revoke-admin' }
+const STATUSES = [{ id: '', label: 'All' }, { id: 'active', label: 'Active' }, { id: 'pending_review', label: 'Pending review' }, { id: 'deactivated', label: 'Deactivated' }, { id: 'banned', label: 'Banned' }]
 
-export function UsersPage({ admin, initialStatus }: { admin: Admin; initialStatus?: string }) {
-  const [q, setQ] = useState('')
-  const [dq, setDq] = useState('')
+export function UsersPage({ admin, initialStatus, initialQuery }: { admin: Admin; initialStatus?: string; initialQuery?: string }) {
+  const [q, setQ] = useState(initialQuery ?? '')
+  const dq = useDebounced(q, 300)
   const [status, setStatus] = useState(initialStatus ?? '')
   const [plan, setPlan] = useState('')
   const [page, setPage] = useState(1)
+  const [openId, setOpenId] = useState<string | null>(null)
   const [act, setAct] = useState<{ user: UserRow; a: Act } | null>(null)
   const [secret, setSecret] = useState<{ username: string; pw: string } | null>(null)
   const toast = useToast()
-  useEffect(() => { const t = setTimeout(() => { setDq(q); setPage(1) }, 300); return () => clearTimeout(t) }, [q])
+  useEffect(() => { setPage(1) }, [dq])
   const { data, error, loading, reload } = useFetch<Paged<UserRow>>(`/admin/users${qs({ q: dq, status, plan, page, page_size: 25 })}`)
+  const opened = data?.items.find((u) => u.id === openId) ?? null
 
   const submit = async (reason: string, planArgs?: { plan: 'pro' | 'premium'; days: number }) => {
     if (!act) return
@@ -41,35 +44,33 @@ export function UsersPage({ admin, initialStatus }: { admin: Admin; initialStatu
       <PageHead eyebrow="PEOPLE" title="Users" sub="Search accounts, manage status and plans, and handle account recovery." />
       <div className="toolbar">
         <div className="search"><Search size={18} /><input placeholder="Search name, username, email or phone" aria-label="Search users" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
-          <option value="">All statuses</option><option value="active">Active</option><option value="pending_review">Pending review</option>
-          <option value="deactivated">Deactivated</option><option value="banned">Banned</option><option value="deleted">Deleted</option>
-        </select>
         <select aria-label="Plan" value={plan} onChange={(e) => { setPlan(e.target.value); setPage(1) }}>
           <option value="">All plans</option><option value="premium">Premium</option><option value="pro">Pro</option>
         </select>
       </div>
+      <div className="toolbar"><Seg value={status} onChange={(v) => { setStatus(v); setPage(1) }} options={STATUSES} /></div>
       {error && <ErrorBox text={error} retry={reload} />}
       <div className="card">
         {loading ? <SkTable cols={SK} rows={8} /> : !data?.items.length ? <Empty text="No users match these filters." /> : (
           <div className="table-wrap"><table>
-            <thead><tr><th>User</th><th>Contact</th><th>Role</th><th>Status</th><th>Plan</th><th>Joined</th><th>Last seen</th><th /></tr></thead>
+            <thead><tr><th>User</th><th>Contact</th><th>Role</th><th>Status</th><th>Plan</th><th>Joined</th><th>Last seen</th></tr></thead>
             <tbody>{data.items.map((u) => (
-              <tr key={u.id}>
+              <tr key={u.id} className="click" tabIndex={0} onClick={() => setOpenId(u.id)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpenId(u.id))} aria-label={`Open ${u.username}`}>
                 <td><div className="cell-user"><Avatar name={u.display_name || u.username} online={u.online} /><div><b>{u.display_name || u.username}</b><small>@{u.username}</small></div></div></td>
                 <td>{u.phone_number || '—'}<small className="sub">{u.email || ''}</small></td>
-                <td><Pill value={u.account_role === 'USER' ? 'mute' : 'approved'} text={u.account_role.replace('_', ' ').toLowerCase()} /></td>
+                <td><Pill value={u.account_role === 'USER' ? 'mute' : 'admin'} text={u.account_role.replace('_', ' ').toLowerCase()} /></td>
                 <td><Pill value={u.account_status} /></td>
                 <td><Pill value={u.subscription_plan === 'premium' ? 'premium' : 'pro'} text={u.subscription_plan} />{u.premium_expires_at && <small className="sub">until {fmtDate(u.premium_expires_at).split(',')[0]}</small>}</td>
                 <td>{fmtDate(u.created_at).split(',')[0]}</td>
                 <td>{u.online ? 'Online' : ago(u.last_seen)}</td>
-                <td><RowMenu admin={admin} u={u} onPick={(a) => setAct({ user: u, a })} /></td>
               </tr>
             ))}</tbody>
           </table></div>
         )}
         {loading ? <SkPager /> : data && <Pager page={page} total={data.total} size={data.page_size} onPage={setPage} />}
       </div>
+
+      {opened && <UserDrawer admin={admin} u={opened} onClose={() => setOpenId(null)} onPick={(a) => setAct({ user: opened, a })} />}
       {act && <UserAction act={act} onClose={() => setAct(null)} onSubmit={submit} />}
       {secret && (
         <Modal title="Temporary password" onClose={() => setSecret(null)}>
@@ -84,30 +85,57 @@ export function UsersPage({ admin, initialStatus }: { admin: Admin; initialStatu
   )
 }
 
-function RowMenu({ admin, u, onPick }: { admin: Admin; u: UserRow; onPick: (a: Act) => void }) {
-  const [open, setOpen] = useState(false)
+/** Everything about one account, with the actions an admin can take on it. */
+function UserDrawer({ admin, u, onClose, onPick }: { admin: Admin; u: UserRow; onClose: () => void; onPick: (a: Act) => void }) {
+  const toast = useToast()
   const sup = admin.role === 'SUPER_ADMIN'
   const manageable = sup ? u.account_role !== 'SUPER_ADMIN' : !['ADMIN', 'SUPER_ADMIN'].includes(u.account_role)
-  if (!manageable || u.username === admin.username) return <small>—</small>
-  const pick = (a: Act) => { setOpen(false); onPick(a) }
+  const isMe = u.username === admin.username
+  const pick = (a: Act) => { onClose(); onPick(a) }
+  const copy = (text: string) => { void navigator.clipboard?.writeText(text); toast('Copied') }
   return (
-    <div className="menu-wrap">
-      <button className="icon-btn" aria-label={`Actions for ${u.username}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}><MoreHorizontal size={18} /></button>
-      {open && <>
-        <div style={{ position: 'fixed', inset: 0, zIndex: 25 }} onClick={() => setOpen(false)} />
-        <div className="menu" role="menu">
-          {u.account_status !== 'active' && <button onClick={() => pick({ kind: 'status', to: 'active' })}><UserCheck size={16} />Activate account</button>}
-          {u.account_status !== 'deactivated' && <button onClick={() => pick({ kind: 'status', to: 'deactivated' })}><Power size={16} />Deactivate</button>}
-          <button onClick={() => pick({ kind: 'plan' })}><Crown size={16} />Grant plan</button>
-          <button onClick={() => pick({ kind: 'sessions' })}><LogOut size={16} />Sign out everywhere</button>
-          <button onClick={() => pick({ kind: 'reset' })}><KeyRound size={16} />Reset password</button>
-          {['USER', 'MODERATOR'].includes(u.account_role) && (
-            <button onClick={() => pick({ kind: 'request-admin' })}><ShieldCheck size={16} />Request admin access</button>)}
-          {sup && u.account_role === 'ADMIN' && <button className="dng" onClick={() => pick({ kind: 'revoke-admin' })}><ShieldOff size={16} />Revoke admin</button>}
-          {u.account_status !== 'banned' && <><hr /><button className="dng" onClick={() => pick({ kind: 'status', to: 'banned' })}><Ban size={16} />Ban account</button></>}
+    <Modal drawer title="Account" onClose={onClose}>
+      <div className="stack">
+        <div className="row" style={{ gap: 16 }}>
+          <Avatar name={u.display_name || u.username} online={u.online} size="xl" />
+          <div style={{ minWidth: 0 }}>
+            <h3 style={{ fontSize: 20, margin: 0 }}>{u.display_name || u.username}</h3>
+            <small>@{u.username}</small>
+            <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
+              <Pill value={u.account_status} />
+              <Pill value={u.account_role === 'USER' ? 'mute' : 'admin'} text={u.account_role.replace('_', ' ').toLowerCase()} />
+              <Pill value={u.subscription_plan === 'premium' ? 'premium' : 'pro'} text={u.subscription_plan} />
+            </div>
+          </div>
         </div>
-      </>}
-    </div>
+        <div className="kvs" style={{ marginTop: 0 }}>
+          <div className="kv"><span>Presence</span><b>{u.online ? 'Online now' : `Last seen ${ago(u.last_seen)}`}</b></div>
+          <div className="kv"><span>Email</span><b>{u.email || '—'}</b></div>
+          <div className="kv"><span>Phone</span><b>{u.phone_number || '—'}</b></div>
+          <div className="kv"><span>Joined</span><b>{fmtDate(u.created_at)}</b></div>
+          <div className="kv"><span>Plan</span><b>{u.subscription_plan}{u.premium_expires_at ? ` · until ${fmtDate(u.premium_expires_at).split(',')[0]}` : ''}</b></div>
+          <div className="kv"><span>Verification</span><b>{label(u.verification_status)}{u.verified_badge ? ' · badge' : ''}</b></div>
+          <div className="kv"><span>Account ID</span><b className="clip" style={{ maxWidth: 230 }}>{u.id}</b><button className="icon-btn" aria-label="Copy account ID" onClick={() => copy(u.id)}><Copy size={16} /></button></div>
+        </div>
+
+        {isMe ? <div className="callout" style={{ margin: 0 }}><ShieldCheck size={20} /><p style={{ margin: 0 }}>This is your own account. Manage it from <b>My account</b>.</p></div>
+          : !manageable ? <div className="callout" style={{ margin: 0 }}><ShieldCheck size={20} /><p style={{ margin: 0 }}>{u.account_role === 'SUPER_ADMIN' ? 'Superadmin accounts can’t be changed here.' : 'Only a superadmin can manage another administrator.'}</p></div>
+          : (
+            <>
+              <div className="grid g2e" style={{ gap: 10 }}>
+                {u.account_status !== 'active' && <button className="btn" onClick={() => pick({ kind: 'status', to: 'active' })}><UserCheck size={16} />Activate account</button>}
+                {u.account_status !== 'deactivated' && <button className="btn" onClick={() => pick({ kind: 'status', to: 'deactivated' })}><Power size={16} />Deactivate</button>}
+                <button className="btn" onClick={() => pick({ kind: 'plan' })}><Crown size={16} />Grant plan</button>
+                <button className="btn" onClick={() => pick({ kind: 'sessions' })}><LogOut size={16} />Sign out everywhere</button>
+                <button className="btn" onClick={() => pick({ kind: 'reset' })}><KeyRound size={16} />Reset password</button>
+                {['USER', 'MODERATOR'].includes(u.account_role) && <button className="btn" onClick={() => pick({ kind: 'request-admin' })}><ShieldCheck size={16} />Request admin access</button>}
+                {sup && u.account_role === 'ADMIN' && <button className="btn" onClick={() => pick({ kind: 'revoke-admin' })}><ShieldOff size={16} />Revoke admin</button>}
+              </div>
+              {u.account_status !== 'banned' && <button className="btn danger" onClick={() => pick({ kind: 'status', to: 'banned' })}><Ban size={16} />Ban account</button>}
+            </>
+          )}
+      </div>
+    </Modal>
   )
 }
 
