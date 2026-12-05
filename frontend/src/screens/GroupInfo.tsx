@@ -510,7 +510,10 @@ export function GroupInfo({
             style={hue ? { background: `linear-gradient(135deg, ${hue[0]}66, ${hue[1]}44)` } : undefined}
           />
           <div className="-mt-14 flex flex-col items-center px-5 text-center">
-            <div className="relative rounded-full bg-white p-1 shadow-md dark:bg-[#1a222d]">
+            <div
+              className="relative flex shrink-0 items-center justify-center rounded-full bg-white shadow-md dark:bg-[#1a222d]"
+              style={{ width: 116, height: 116 }}
+            >
               <Avatar contact={{ id: g.id, name: g.name, photo: g.photo, hue: g.hue, online: false }} size={104} />
               {canEditInfo && (
                 <label className="absolute -bottom-0.5 -right-0.5 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-brand-purple text-white shadow-md ring-2 ring-white focus-within:ring-4 focus-within:ring-brand-purple/40 dark:ring-[#1a222d]">

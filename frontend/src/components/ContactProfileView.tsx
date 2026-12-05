@@ -91,7 +91,10 @@ export function ContactProfileView({
       <div className="overflow-hidden rounded-[28px] bg-white shadow-sm dark:bg-[#1a222d] dark:shadow-none dark:ring-1 dark:ring-white/[0.04]">
         <div className="h-24 bg-gradient-to-br from-brand-purple/30 via-brand-purple/10 to-brand-orange/25" aria-hidden />
         <div className="-mt-14 flex flex-col items-center px-5 text-center">
-          <div className="rounded-full bg-white p-1 shadow-md dark:bg-[#1a222d]">
+          <div
+            className="flex shrink-0 items-center justify-center rounded-full bg-white shadow-md dark:bg-[#1a222d]"
+            style={{ width: 116, height: 116 }}
+          >
             <Avatar
               contact={{ ...c, online: !!c.online, premium: !!c.verified } as any}
               size={104}
