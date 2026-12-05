@@ -27,6 +27,7 @@ import { openLegal } from '../legal/legalRoute'
 import { Card, Row, SectionLabel } from './settings/parts'
 import { SecurityPage } from './settings/SecurityPage'
 import { SessionsPage } from './settings/SessionsPage'
+import { MembershipPage, SponsorPage } from './settings/MembershipPages'
 
 const WHO = ['Everyone', 'My contacts', 'Nobody']
 const PIXELDROID_URL = import.meta.env.VITE_PIXELDROID_URL?.trim() || ''
@@ -49,7 +50,6 @@ type Page =
   | 'help'
   | 'blocked'
   | 'premium'
-  | 'mpesa'
   | 'sponsor'
   | 'account'
   | 'appearance'
@@ -75,7 +75,7 @@ export function Settings({
       const p = sessionStorage.getItem('sc_settings_page') as Page | null
       if (p) {
         sessionStorage.removeItem('sc_settings_page')
-        return p
+        return (p as string) === 'mpesa' ? 'account' : p
       }
     } catch { /* */ }
     return 'home'
@@ -147,15 +147,6 @@ export function Settings({
 
   const [savingProfile, setSavingProfile] = useState(false)
   const [busyUpdating, setBusyUpdating] = useState(false)
-  const [mpesaPlan, setMpesaPlan] = useState<'daily' | 'weekly' | 'monthly'>('weekly')
-  const [mpesaPhone, setMpesaPhone] = useState(() => String(me?.phone || s.phone || ''))
-  const [mpesaConfirmOpen, setMpesaConfirmOpen] = useState(false)
-  const [mpesaPaying, setMpesaPaying] = useState(false)
-  const [mpesaPaid, setMpesaPaid] = useState(false)
-  const [sponsorQuery, setSponsorQuery] = useState('')
-  const [sponsorResults, setSponsorResults] = useState<any[]>([])
-  const [sponsorPick, setSponsorPick] = useState<any | null>(null)
-  const [sponsorSearching, setSponsorSearching] = useState(false)
   const [draft, setDraft] = useState({ name: s.name, username: s.username, bio: s.bio })
   const [usernameStatus, setUsernameStatus] = useState<
     'idle' | 'checking' | 'available' | 'taken' | 'invalid' | 'own'
@@ -218,9 +209,8 @@ export function Settings({
     help: 'Help',
     blocked: 'Blocked contacts',
     premium: 'Premium',
-    mpesa: 'Subscription',
     sponsor: 'Sponsor a friend',
-    account: 'Account',
+    account: 'Membership',
   }
   const title = TITLES[page]
 
@@ -235,8 +225,7 @@ export function Settings({
   const goBack = () => {
     if (page === 'appearance') void persistThemeToServer()
     if (page === 'home') onBack()
-    else if (page === 'sponsor') setPage('mpesa')
-    else if (page === 'mpesa') setPage('premium')
+    else if (page === 'sponsor') setPage('account')
     else if (page === 'sessions') setPage('security')
     else setPage('home')
   }
@@ -1096,7 +1085,7 @@ export function Settings({
                     })()}
                   </p>
                 ) : (
-                  <p className="mt-1 text-xs font-bold text-gray-500">Upgrade via M-Pesa to unlock Premium</p>
+                  <p className="mt-1 text-xs font-bold text-gray-500">See plans in Membership to unlock Premium</p>
                 )}
                 <p className="mt-1 text-xs font-semibold text-gray-500">
                   Unlock live presence and stronger messaging tools.
@@ -1375,405 +1364,32 @@ export function Settings({
                 <button
                   type="button"
                   className="w-full rounded-full bg-brand-purple py-3.5 text-sm font-extrabold text-white shadow-md"
-                  onClick={() => setPage('mpesa' as any)}
+                  onClick={() => setPage('account')}
                 >
-                  Upgrade to Premium
+                  See plans
                 </button>
               ) : null}
-
-              <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/[0.06] dark:bg-[#1a222d] dark:ring-white/[0.06]">
-                <p className="text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Gift Premium</p>
-                <p className="mt-1 text-sm font-extrabold text-ink">Sponsor a friend</p>
-                <p className="mt-0.5 text-xs font-semibold text-gray-500">
-                  Pay Premium for someone by username. Same checkout flow as your own plan.
-                </p>
-                <button
-                  type="button"
-                  className="mt-3 w-full rounded-full bg-brand-orange/15 py-3 text-sm font-extrabold text-brand-orange"
-                  onClick={() => setPage('sponsor' as any)}
-                >
-                  Choose a friend
-                </button>
-                <p className="mt-2 text-center text-[11px] font-semibold text-gray-400">
-                  Checkout is paused until payments go live. Admins can still grant Premium.
-                </p>
-              </div>
             </motion.div>
           )}
 
           
-          {page === 'mpesa' && (
-            <motion.div key="mpesa" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} className="space-y-4">
-              <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-brand-purple via-[#5b21b6] to-brand-orange p-5 text-white shadow-lg">
-                <p className="text-xs font-extrabold uppercase tracking-widest text-white/70">Subscription</p>
-                <h2 className="mt-1 text-2xl font-black">SafeChat Premium</h2>
-                <p className="mt-1 text-sm font-semibold text-white/85">
-                  Busy status, force receipts, badge, status ads, and more.
-                </p>
-              </div>
-
-              <div className="grid gap-2">
-                {(
-                  [
-                    { id: 'daily' as const, label: 'Daily', price: 99, hint: '24 hours of Premium' },
-                    { id: 'weekly' as const, label: 'Weekly', price: 499, hint: '7 days · best trial' },
-                    { id: 'monthly' as const, label: 'Monthly', price: 2999, hint: '30 days · best value' },
-                  ] as const
-                ).map((plan) => {
-                  const active = mpesaPlan === plan.id
-                  return (
-                    <button
-                      key={plan.id}
-                      type="button"
-                      onClick={() => setMpesaPlan(plan.id)}
-                      className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left shadow-sm ring-2 transition ${
-                        active
-                          ? 'bg-brand-purple/10 ring-brand-purple'
-                          : 'bg-white ring-gray-100'
-                      }`}
-                    >
-                      <span
-                        className={`flex h-11 w-11 items-center justify-center rounded-full text-sm font-black ${
-                          active ? 'bg-brand-purple text-white' : 'bg-brand-purple/10 text-brand-purple'
-                        }`}
-                      >
-                        {plan.label[0]}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-extrabold text-ink">{plan.label}</span>
-                        <span className="block text-[11px] font-semibold text-gray-400">{plan.hint}</span>
-                      </span>
-                      <span className="text-sm font-black text-ink">KES {plan.price}</span>
-                    </button>
-                  )
-                })}
-              </div>
-
-              <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/[0.06] dark:ring-white/[0.06]">
-                <button
-                  type="button"
-                  disabled
-                  className="w-full rounded-full bg-brand-purple/50 py-3.5 text-sm font-extrabold text-white shadow-md cursor-not-allowed opacity-70"
-                  title="Payments coming soon"
-                >
-                  {mpesaPaid ? "You're a Premium user" : 'Pay with M-Pesa (coming soon)'}
-                </button>
-                <p className="mt-2 text-center text-[11px] font-semibold text-gray-400">
-                  Premium unlock is admin-only until payments go live.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                disabled
-                className="flex w-full items-center gap-3 rounded-3xl bg-white px-4 py-4 text-left shadow-sm ring-1 ring-black/[0.06] opacity-60 cursor-not-allowed dark:ring-white/[0.06]"
-                title="Payments coming soon"
-              >
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-orange/15 text-brand-orange">
-                  <User size={20} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-extrabold text-ink">Sponsor a friend</span>
-                  <span className="block text-[11px] font-semibold text-gray-400">
-                    Coming soon - admin can grant Premium for now
-                  </span>
-                </span>
-                <ChevronRight size={18} className="text-gray-300" />
-              </button>
-
-              {mpesaConfirmOpen && (
-                <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-4 md:items-center">
-                  <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-xl md:w-[min(22rem,25vw)] md:min-w-[18rem] md:max-w-[22rem]">
-                    <p className="text-lg font-black text-ink">Confirm M-Pesa number</p>
-                    <p className="mt-1 text-sm font-semibold text-gray-500">
-                      Is this the number that should receive the STK push for{' '}
-                      <span className="font-extrabold capitalize text-ink">{mpesaPlan}</span>?
-                    </p>
-                    <label className="mt-4 block text-[11px] font-extrabold text-gray-400">M-Pesa number</label>
-                    <input
-                      value={mpesaPhone}
-                      onChange={(e) => setMpesaPhone(e.target.value.replace(/[^\d+]/g, ''))}
-                      inputMode="tel"
-                      className="mt-1 w-full rounded-2xl bg-gray-50 px-3 py-3 text-sm font-bold outline-none ring-1 ring-black/5 focus:ring-brand-purple/30"
-                      placeholder="07xxxxxxxx"
-                    />
-                    <button
-                      type="button"
-                      disabled={mpesaPaying || !mpesaPhone.trim()}
-                      className="mt-4 w-full rounded-full bg-brand-purple py-3.5 text-sm font-extrabold text-white disabled:opacity-60"
-                      onClick={async () => {
-                        const phone = mpesaPhone.trim()
-                        if (!phone) {
-                          setToast('Enter your M-Pesa number')
-                          return
-                        }
-                        setMpesaPaying(true)
-                        setMpesaConfirmOpen(false)
-                        try {
-                          const res = await api.mpesaStkPush({ phone, plan: mpesaPlan })
-                          const checkoutId = (res as any)?.checkoutRequestId || (res as any)?.checkout_request_id
-                          if (!checkoutId) {
-                            setToast('Could not start payment')
-                            setMpesaPaying(false)
-                            return
-                          }
-                          setToast('Check your phone and enter M-Pesa PIN')
-                          let tries = 0
-                          const poll = async () => {
-                            tries += 1
-                            try {
-                              let st: any = null
-                              try {
-                                st = await api.mpesaStatus(checkoutId)
-                              } catch {
-                                st = await api.mpesaVerify(checkoutId)
-                              }
-                              if (st?.paid) {
-                                setSetting('subscriptionPlan' as any, 'premium' as never)
-                                setMpesaPaid(true)
-                                setMpesaPaying(false)
-                                setToast("You're a Premium user")
-                                void syncSubscription?.()
-                                return
-                              }
-                            } catch { /* */ }
-                            if (tries < 24) setTimeout(poll, 2500)
-                            else {
-                              setMpesaPaying(false)
-                              setToast('Still waiting for payment. You can retry.')
-                            }
-                          }
-                          setTimeout(poll, 2500)
-                        } catch (e: any) {
-                          setMpesaPaying(false)
-                          setToast(e?.message || 'Payment failed')
-                        }
-                      }}
-                    >
-                      Send STK push
-                    </button>
-                    <button
-                      type="button"
-                      className="mt-2 w-full rounded-full py-3 text-sm font-extrabold text-gray-500"
-                      onClick={() => setMpesaConfirmOpen(false)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </motion.div>
-          )}
-
           {page === 'sponsor' && (
-            <motion.div key="sponsor" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} className="space-y-4">
-              <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/[0.06] dark:ring-white/[0.06]">
-                <p className="text-sm font-extrabold text-ink">Find a friend</p>
-                <p className="mt-0.5 text-[11px] font-semibold text-gray-400">
-                  Search by username, then pay their Premium with M-Pesa.
-                </p>
-                <input
-                  value={sponsorQuery}
-                  onChange={(e) => {
-                    const q = e.target.value
-                    setSponsorQuery(q)
-                    setSponsorPick(null)
-                  }}
-                  placeholder="@username"
-                  className="mt-3 w-full rounded-2xl bg-gray-50 px-3 py-3 text-sm font-bold outline-none ring-1 ring-black/5 focus:ring-brand-purple/30"
-                />
-                <button
-                  type="button"
-                  disabled={sponsorSearching || sponsorQuery.trim().length < 2}
-                  className="mt-3 w-full rounded-full bg-brand-purple/10 py-2.5 text-sm font-extrabold text-brand-purple disabled:opacity-50"
-                  onClick={async () => {
-                    setSponsorSearching(true)
-                    try {
-                      const { users } = await api.searchUsers(sponsorQuery.trim().replace(/^@/, ''))
-                      setSponsorResults(users || [])
-                    } catch {
-                      setSponsorResults([])
-                      setToast('Could not search users')
-                    } finally {
-                      setSponsorSearching(false)
-                    }
-                  }}
-                >
-                  {sponsorSearching ? 'Searching…' : 'Search'}
-                </button>
-              </div>
-              <div className="space-y-2">
-                {sponsorResults.map((u: any) => {
-                  const active = sponsorPick?.id === u.id
-                  return (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => setSponsorPick(u)}
-                      className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left ring-2 transition ${
-                        active ? 'bg-brand-purple/10 ring-brand-purple' : 'bg-white ring-gray-100'
-                      }`}
-                    >
-                      <Avatar
-                        contact={{
-                          id: u.id,
-                          name: u.name || u.username,
-                          photo: u.photo,
-                          hue: u.hue || ['#7B2CBF', '#6389EB'],
-                        }}
-                        size={44}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-extrabold text-ink">
-                          {u.name || u.username}
-                        </span>
-                        <span className="block text-[11px] font-semibold text-gray-400">@{u.username}</span>
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-              {sponsorPick && (
-                <div className="rounded-3xl bg-white p-4 shadow-sm ring-1 ring-black/[0.06] dark:ring-white/[0.06]">
-                  <p className="text-sm font-extrabold text-ink">
-                    Sponsoring @{sponsorPick.username}
-                  </p>
-                  <p className="mt-3 text-[11px] font-extrabold uppercase tracking-wide text-gray-400">Plan</p>
-                  <div className="mt-2 grid gap-2">
-                    {(
-                      [
-                        { id: 'daily' as const, label: 'Daily', price: 99 },
-                        { id: 'weekly' as const, label: 'Weekly', price: 499 },
-                        { id: 'monthly' as const, label: 'Monthly', price: 2999 },
-                      ] as const
-                    ).map((plan) => {
-                      const active = mpesaPlan === plan.id
-                      return (
-                        <button
-                          key={plan.id}
-                          type="button"
-                          onClick={() => setMpesaPlan(plan.id)}
-                          className={`flex w-full items-center justify-between rounded-2xl px-3 py-3 text-left ring-2 transition ${
-                            active ? 'bg-brand-purple/10 ring-brand-purple' : 'bg-gray-50 ring-transparent'
-                          }`}
-                        >
-                          <span className="text-sm font-extrabold text-ink">{plan.label}</span>
-                          <span className="text-sm font-black text-ink">KES {plan.price}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <label className="mt-3 block text-[11px] font-extrabold text-gray-400">Your M-Pesa number</label>
-                  <input
-                    value={mpesaPhone}
-                    onChange={(e) => setMpesaPhone(e.target.value.replace(/[^\d+]/g, ''))}
-                    className="mt-1 w-full rounded-2xl bg-gray-50 px-3 py-3 text-sm font-bold outline-none ring-1 ring-black/5 focus:ring-brand-purple/30"
-                    placeholder="07xxxxxxxx"
-                  />
-                  <button
-                    type="button"
-                    disabled={mpesaPaying || !mpesaPhone.trim()}
-                    className="mt-4 w-full rounded-full bg-brand-purple py-3.5 text-sm font-extrabold text-white disabled:opacity-60"
-                    onClick={async () => {
-                      setMpesaPaying(true)
-                      try {
-                        const res = await api.mpesaStkPush({
-                          phone: mpesaPhone.trim(),
-                          plan: mpesaPlan,
-                          gift_username: sponsorPick.username,
-                        } as any)
-                        const checkoutId = (res as any)?.checkoutRequestId
-                        if (!checkoutId) {
-                          setToast('Could not start payment')
-                          setMpesaPaying(false)
-                          return
-                        }
-                        setToast('STK sent, enter PIN on your phone')
-                        let tries = 0
-                        const poll = async () => {
-                          tries += 1
-                          try {
-                            const st = await api.mpesaStatus(checkoutId).catch(() => api.mpesaVerify(checkoutId))
-                            if (st?.paid) {
-                              setMpesaPaying(false)
-                              setToast(`Premium gifted to @${sponsorPick.username}`)
-                              setPage('mpesa')
-                              return
-                            }
-                          } catch { /* */ }
-                          if (tries < 24) setTimeout(poll, 2500)
-                          else {
-                            setMpesaPaying(false)
-                            setToast('Still waiting for payment')
-                          }
-                        }
-                        setTimeout(poll, 2500)
-                      } catch (e: any) {
-                        setMpesaPaying(false)
-                        setToast(e?.message || 'Payment failed')
-                      }
-                    }}
-                  >
-                    {mpesaPaying ? 'Initiating payment…' : `Pay ${mpesaPlan} for @${sponsorPick.username}`}
-                  </button>
-                </div>
-              )}
+            <motion.div key="sponsor" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
+              <SponsorPage me={me} s={s} setToast={setToast} onDone={() => setPage('account')} />
             </motion.div>
           )}
 
           {page === 'account' && (
-            <motion.div key="account" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} className="space-y-4">
-              <div className="overflow-hidden rounded-3xl bg-white p-5 shadow-sm ring-1 ring-black/[0.06] dark:ring-white/[0.06]">
-                <div className="flex items-center gap-4">
-                  <Avatar
-                    contact={{
-                      id: 'me',
-                      name: s.name,
-                      photo: s.photo,
-                      hue: ['#7B2CBF', '#6389EB'],
-                      premium: ((s as any).subscriptionPlan || me?.subscriptionPlan) === 'premium' && (s as any).verifiedBadge !== false,
-                    }}
-                    size={64}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-lg font-black">{s.name}</p>
-                    <p className="text-sm font-bold text-gray-500">@{s.username}</p>
-                    <span className={`mt-2 inline-flex rounded-full px-3 py-1 text-[11px] font-extrabold ${
-                      ((s as any).subscriptionPlan || me?.subscriptionPlan) === 'premium'
-                        ? 'bg-brand-purple/15 text-brand-purple'
-                        : 'bg-gray-100 text-gray-600'
-                    }`}>
-                      {((s as any).subscriptionPlan || me?.subscriptionPlan) === 'premium' ? 'Premium member' : 'Pro · Free plan'}
-                    </span>
-                  </div>
-                </div>
-                <ul className="mt-4 space-y-2 text-xs font-semibold text-gray-500">
-                  <li>• Pro: core chat, status, calls</li>
-                  <li>• Premium: live typing, force receipts, badge, status ads</li>
-                </ul>
-                {((s as any).subscriptionPlan || me?.subscriptionPlan) !== 'premium' ? (
-                  <button
-                    type="button"
-                    className="mt-4 w-full rounded-full bg-brand-purple py-3.5 text-sm font-extrabold text-white shadow-md"
-                    onClick={async () => {
-                      try {
-                        await api.upgradePremium()
-                        setSetting('subscriptionPlan' as any, 'premium' as never)
-                        setSetting('verifiedBadge' as any, true as never)
-                        setToast('Welcome to Premium - payment can be wired later')
-                      } catch (e: any) {
-                        setToast(e?.message || 'Could not upgrade')
-                      }
-                    }}
-                  >
-                    Upgrade to Premium
-                  </button>
-                ) : (
-                  <p className="mt-4 rounded-2xl bg-brand-purple/10 px-3 py-2 text-center text-xs font-bold text-brand-purple">
-                    You are on Premium. Thank you for supporting SafeChat.
-                  </p>
-                )}
-              </div>
+            <motion.div key="account" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
+              <MembershipPage
+                s={s}
+                me={me}
+                setSetting={setSetting as any}
+                setToast={setToast}
+                syncSubscription={syncSubscription}
+                onOpenSponsor={() => setPage('sponsor')}
+                onOpenFeatures={() => setPage('premium')}
+              />
             </motion.div>
           )}
 
