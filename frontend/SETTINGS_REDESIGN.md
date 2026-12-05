@@ -64,3 +64,42 @@ whether it should read "Group notifications".
 
 Before payments go live, two server gaps remain: `POST /payments/mpesa/stk` currently refuses every request, and its
 request model has no `gift_username`, so a gifted payment would be treated as a purchase for the payer.
+
+## Group info and contact info (third pass)
+
+**Contact info** (mobile screen in the chat and the desktop right column) is now one shared component,
+`components/ContactProfileView.tsx`. Before, the two were separate copies of the same layout.
+
+- Header card with a larger avatar, name, verified badge, @username and a live status pill (Online, Typing,
+  busy message, last seen).
+- Action tiles: Message (hidden on desktop, where the chat is already open), Audio, Video and Mute. Mute shows its
+  state and works as a toggle.
+- About, then Details: Saved name (edit in a sheet with the reason shown if saving fails), Public name, Username
+  and Phone (tap to copy), or "Not shared with you" when there is no number.
+- Block or Unblock sits alone at the bottom and asks first. On desktop it now works; before it only showed
+  "Block is available from chat options on mobile". The mobile screen keeps its existing block dialog.
+- The unused `InfoDrawer.tsx` (stub buttons, not mounted anywhere) was left alone.
+
+**Group info** (`screens/GroupInfo.tsx`) now has a stable header card and two tabs.
+
+- Header card: group photo (camera button for anyone allowed to edit info), name, member count, who created it and
+  when (only shown if the server sends it), a description that collapses after three lines, and tiles for Add,
+  Invite link (share sheet, or copy where sharing is not available) and Mute.
+- **Members** tab: list with Creator and Admin tags, "Not in your contacts" where it applies, and search that only
+  appears once there are more than seven members. People who were invited but have not joined are in their own
+  "Invited" list, and the member count no longer includes them.
+- **Settings** tab: On this device (mute and pin, which are stored on this device only), Invite link with Copy and
+  Share, Admin permissions (admins only; each hint says what the switch does right now), and Leave group at the
+  bottom on its own.
+- The tab you were on is remembered per group for the session.
+- Removing a member now asks first and names the person. Before, it happened on tap. Leaving also names the group
+  and the safe option is focused.
+- Edit sheet has labelled fields, an error at the field when the name is empty, and "Remove group photo" moved here.
+- Add members: choices are checkboxes for screen readers, the button says how many people it will invite, and
+  search has a no-result message that quotes your text.
+- The three copy-pasted permission handlers are one function. A failed permission change now says nothing was
+  changed.
+
+New files: `components/Tabs.tsx`, `components/ContactProfileView.tsx`. Shared `ActionTile` added to
+`screens/settings/parts.tsx`. Changed: `GroupInfo.tsx`, `ChatWindow.tsx` (profile overlay and one shared mute
+function), `components/desktop/ContactInfoPanel.tsx`.

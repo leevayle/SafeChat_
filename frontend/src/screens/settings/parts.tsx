@@ -119,3 +119,40 @@ export function SheetButton({
     </button>
   )
 }
+
+/** Round icon with a label under it. `pressed` makes it a toggle. */
+export function ActionTile({
+  icon,
+  label,
+  onClick,
+  pressed,
+  tint = 'purple',
+}: {
+  icon: ReactNode
+  label: string
+  onClick: () => void
+  pressed?: boolean
+  tint?: 'purple' | 'orange'
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={pressed}
+      className="flex min-w-0 flex-col items-center gap-1.5 rounded-2xl px-1 py-2.5 transition active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-purple/30"
+    >
+      <span
+        className={`flex h-12 w-12 items-center justify-center rounded-full transition ${
+          pressed
+            ? 'bg-brand-purple text-white'
+            : tint === 'orange'
+              ? 'bg-brand-orange/15 text-brand-orange'
+              : 'bg-brand-purple/10 text-brand-purple'
+        }`}
+      >
+        {icon}
+      </span>
+      <span className="max-w-full truncate text-xs font-extrabold text-ink">{label}</span>
+    </button>
+  )
+}
