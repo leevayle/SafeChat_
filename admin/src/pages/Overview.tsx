@@ -53,6 +53,15 @@ export function Overview({ ov, health, error, reload, go, name, greeting }: { ov
           </div>
         </section>
       </div>
+      <section className="card card-pad reveal mt">
+        <h3>Quick actions</h3>
+        <div className="quick">
+          <button onClick={() => go('admins', { tab: 'chat' })}><span className="chip-icon"><MessagesSquare size={18} /></span>Open my chats<small>Read and reply as yourself</small></button>
+          <button onClick={() => go('users')}><span className="chip-icon"><Users size={18} /></span>Find a user<small>Search, manage, recover</small></button>
+          <button onClick={() => go('payments')}><span className="chip-icon"><CreditCard size={18} /></span>Review payments<small>{num(ov.payments.total)} in total</small></button>
+          <button onClick={() => go('backups')}><span className="chip-icon"><ArchiveRestore size={18} /></span>Create a backup<small>Point-in-time archive</small></button>
+        </div>
+      </section>
       <div className="grid g2 reveal" style={{ marginTop: 16 }}>
         <section className="card card-pad">
           <h3>Needs attention</h3>
@@ -74,15 +83,7 @@ export function Overview({ ov, health, error, reload, go, name, greeting }: { ov
           ) : <HealthSkeleton />}
         </section>
       </div>
-      <section className="card card-pad reveal mt">
-        <h3>Quick actions</h3>
-        <div className="quick">
-          <button onClick={() => go('admins', { tab: 'chat' })}><span className="chip-icon"><MessagesSquare size={18} /></span>Open my chats<small>Read and reply as yourself</small></button>
-          <button onClick={() => go('users')}><span className="chip-icon"><Users size={18} /></span>Find a user<small>Search, manage, recover</small></button>
-          <button onClick={() => go('payments')}><span className="chip-icon"><CreditCard size={18} /></span>Review payments<small>{num(ov.payments.total)} in total</small></button>
-          <button onClick={() => go('backups')}><span className="chip-icon"><ArchiveRestore size={18} /></span>Create a backup<small>Point-in-time archive</small></button>
-        </div>
-      </section>
+      
     </>
   )
 }
