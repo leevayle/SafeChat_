@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { ArchiveRestore, CreditCard, Crown, Flag, LifeBuoy, MessagesSquare, RefreshCw, UserCheck, UserCog, Users, Wifi } from 'lucide-react'
+import { ArchiveRestore, CreditCard, Crown, Flag, LifeBuoy, MessagesSquare, Printer, RefreshCw, UserCheck, UserCog, Users, Wifi } from 'lucide-react'
 import type { Go } from '../App'
 import type { Health, Overview as O } from '../types'
 import { Busy, ErrorBox, Pill, Sk, ago, num } from '../ui'
@@ -9,7 +9,7 @@ export function Overview({ ov, health, error, reload, go, name, greeting }: { ov
   const head = (
     <header className="hero">
       <div><h1>{greeting}, {name.split(' ')[0]}</h1><p>{!ov ? 'Checking in on your platform…' : open ? `${open} ${open === 1 ? 'item needs' : 'items need'} your attention today.` : 'Nothing is waiting on you. Everything looks calm.'}</p></div>
-      <button className="btn" onClick={reload}><RefreshCw size={16} />Refresh</button>
+      <div className="row"><button className="btn" onClick={() => window.print()}><Printer size={16} />Print</button><button className="btn" onClick={reload}><RefreshCw size={16} />Refresh</button></div>
     </header>
   )
   if (!ov) return <>{head}{error ? <ErrorBox text={error} retry={reload} /> : <OverviewSkeleton />}</>

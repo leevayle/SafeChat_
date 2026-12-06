@@ -1,7 +1,24 @@
 /** Table export helpers: CSV, Excel, PDF, JSON and print. Heavy libraries load only when used. */
 export type Col<T> = { header: string; value: (row: T) => string | number | null | undefined }
 export type Spec<T> = { title: string; subtitle?: string; filename: string; cols: Col<T>[]; rows: T[] }
+
+/** Letterhead and watermark artwork. `data` is a PNG data URL, `w`/`h` its natural size. */
+export type BrandImg = { data: string; w: number; h: number }
+export type Brand = { wordmark: BrandImg; logo: BrandImg }
+const asset = (name: string) => `${import.meta.env.BASE_URL}${name}`
+
+async function loadImg(path: string): Promise<BrandImg> {
+  const blob = await (await fetch(asset(path))).blob()
+  const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(blob) })
+  const size = await new Promise<{ w: number; h: number }>((res, rej) => { const i = new Image(); i.onload = () => res({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => rej(new Error('image')); i.src = data })
+  return { data, ...size }
+}
+/** Fetches the two brand images (the coloured "SafeChat." wordmark and the full logo) once. */
+let brandCache: Promise<Brand> | null = null
+export const loadBrand = (): Promise<Brand> => (brandCache ??= Promise.all([loadImg('safechat-wordmark.png'), loadImg('safechat-logo.png')]).then(([wordmark, logo]) => ({ wordmark, logo })).catch((e) => { brandCache = null; throw e }))
 export type Fmt = 'csv' | 'xlsx' | 'pdf' | 'json'
+/** "Printed by @name · 6 Dec 2026, 14:05" for report subtitles. */
+export const stamp = (who?: string) => `${who ? `Printed by @${who} · ` : ''}${new Date().toLocaleString()}`
 export const FORMATS: { id: Fmt; label: string; hint: string }[] = [
   { id: 'xlsx', label: 'Excel', hint: '.xlsx spreadsheet' },
   { id: 'csv', label: 'CSV', hint: 'Plain text, opens anywhere' },
@@ -16,7 +33,7 @@ const safe = (v: string | number | null | undefined) => {
 }
 const matrix = <T,>(s: Spec<T>) => s.rows.map((r) => s.cols.map((c) => safe(c.value(r))))
 
-export async function buildBlob<T>(fmt: Fmt, s: Spec<T>): Promise<{ blob: Blob; ext: string }> {
+export async function buildBlob<T>(fmt: Fmt, s: Spec<T>, brand?: Brand | null): Promise<{ blob: Blob; ext: string }> {
   const head = s.cols.map((c) => c.header)
   if (fmt === 'csv') {
     const esc = (v: string | number) => { const t = String(v); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t }
@@ -47,26 +64,52 @@ export async function buildBlob<T>(fmt: Fmt, s: Spec<T>): Promise<{ blob: Blob; 
   if (!autoTable) throw new Error('PDF table plugin failed to load')
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
   const W = doc.internal.pageSize.getWidth()
-  doc.setFillColor(123, 44, 191); doc.rect(0, 0, W, 6, 'F')
-  doc.setTextColor(31, 41, 55); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text(s.title, 40, 44)
+  const H = doc.internal.pageSize.getHeight()
+  // Letterhead: the coloured wordmark on the left, a brand-gradient rule under it, then the title.
+  let top = 40
+  if (brand) {
+    const h = 34, w = (h * brand.wordmark.w) / brand.wordmark.h
+    doc.addImage(brand.wordmark.data, 'PNG', 40, 30, w, h)
+    top = 30 + h + 10
+  }
+  const stops: [number, number, number][] = [[255, 140, 0], [208, 47, 134], [123, 44, 191]]
+  const steps = 90, band = (W - 80) / steps
+  for (let k = 0; k < steps; k++) {
+    const t = (k / (steps - 1)) * 2, a = Math.min(1, Math.floor(t)), f = t - a
+    const c = stops[a].map((v, n) => Math.round(v + (stops[a + 1 > 2 ? 2 : a + 1][n] - v) * f))
+    doc.setFillColor(c[0], c[1], c[2]); doc.rect(40 + k * band, top, band + 0.6, 2.5, 'F')
+  }
+  doc.setTextColor(31, 41, 55); doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.text(s.title, 40, top + 26)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(107, 114, 128)
-  if (s.subtitle) doc.text(doc.splitTextToSize(s.subtitle, W - 80) as string[], 40, 60)
+  const sub = s.subtitle ? (doc.splitTextToSize(s.subtitle, W - 80) as string[]) : []
+  if (sub.length) doc.text(sub, 40, top + 42)
+  // Faded logo in the middle of every page, drawn after the table so alternate row fills can't hide it.
+  const watermark = () => {
+    if (!brand) return
+    const w = 210, h = (w * brand.logo.h) / brand.logo.w
+    const g = doc as unknown as { GState: new (o: { opacity: number }) => unknown; setGState: (g: unknown) => void }
+    doc.saveGraphicsState(); g.setGState(new g.GState({ opacity: 0.11 }))
+    doc.addImage(brand.logo.data, 'PNG', (W - w) / 2, (H - h) / 2, w, h)
+    doc.restoreGraphicsState()
+  }
   autoTable(doc, {
-    startY: 80, head: [head], body: matrix(s).map((r) => r.map(String)),
+    startY: top + 42 + sub.length * 11 + 10, head: [head], body: matrix(s).map((r) => r.map(String)),
     styles: { fontSize: 7.5, cellPadding: 4, overflow: 'linebreak', textColor: [31, 41, 55] },
     headStyles: { fillColor: [123, 44, 191], textColor: 255, fontStyle: 'bold' },
-    alternateRowStyles: { fillColor: [247, 242, 252] }, margin: { left: 40, right: 40, bottom: 36 },
+    alternateRowStyles: { fillColor: [247, 242, 252] }, margin: { left: 40, right: 40, top: 40, bottom: 36 },
+    didDrawPage: watermark,
   })
   const pages = doc.getNumberOfPages()
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i); doc.setFontSize(8); doc.setTextColor(150)
-    doc.text(`SafeChat Admin · Page ${i} of ${pages}`, W - 40, doc.internal.pageSize.getHeight() - 18, { align: 'right' })
+    doc.text(`SafeChat Admin · Page ${i} of ${pages}`, W - 40, H - 18, { align: 'right' })
   }
   return { blob: doc.output('blob'), ext: 'pdf' }
 }
 
 export async function exportRows<T>(fmt: Fmt, s: Spec<T>) {
-  const { blob, ext } = await buildBlob(fmt, s)
+  const brand = fmt === 'pdf' ? await loadBrand().catch(() => null) : null
+  const { blob, ext } = await buildBlob(fmt, s, brand)
   const url = URL.createObjectURL(blob)
   const a = Object.assign(document.createElement('a'), { href: url, download: `${s.filename}.${ext}` })
   document.body.append(a); a.click(); a.remove()
@@ -74,22 +117,38 @@ export async function exportRows<T>(fmt: Fmt, s: Spec<T>) {
 }
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-export function printHtml<T>(s: Spec<T>): string {
+
+/** The printable page: coloured letterhead, brand rule, the table, and a faded logo centred on every sheet. */
+export function printHtml<T>(s: Spec<T>, base = `${location.origin}${import.meta.env.BASE_URL}`): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(s.title)}</title><style>
-@page{size:A4 landscape;margin:14mm}*{box-sizing:border-box}body{font:11px/1.4 system-ui,Segoe UI,Arial,sans-serif;color:#1f2937;margin:0}
-header{border-top:5px solid #7b2cbf;padding-top:10px;margin-bottom:12px}h1{font-size:20px;margin:0 0 4px}p{margin:0;color:#6b7280}
-table{width:100%;border-collapse:collapse}thead{display:table-header-group}th{background:#7b2cbf;color:#fff;text-align:left;padding:5px 6px;font-size:10px}
+@page{size:A4 landscape;margin:12mm 12mm 14mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font:11px/1.4 system-ui,Segoe UI,Arial,sans-serif;color:#1f2937;margin:0}
+.wm{position:fixed;left:50%;top:50%;width:230px;transform:translate(-50%,-50%);opacity:.12;z-index:5;pointer-events:none}
+.lh{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;padding-bottom:9px}
+.lh img{height:40px;width:auto;display:block}.lh .meta{text-align:right;color:#6b7280;font-size:10px}
+.rule{height:3px;border-radius:2px;background:linear-gradient(90deg,#ff8c00,#d02f86 55%,#7b2cbf);margin-bottom:12px}
+h1{font-size:19px;margin:0 0 3px}.sub{margin:0 0 12px;color:#6b7280}
+table{width:100%;border-collapse:collapse}thead{display:table-header-group}
+th{background:#7b2cbf;color:#fff;text-align:left;padding:5px 6px;font-size:10px}
 td{padding:5px 6px;border-bottom:1px solid #e5e7eb;vertical-align:top;word-break:break-word}tr{break-inside:avoid}tr:nth-child(even) td{background:#f7f2fc}
-th,tr:nth-child(even) td{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>
-<header><h1>${esc(s.title)}</h1><p>${esc(s.subtitle ?? '')}</p></header>
+.foot{margin-top:10px;color:#9ca3af;font-size:9px;text-align:right}</style></head><body>
+<img class="wm" src="${esc(base)}safechat-logo.png" alt="">
+<header class="lh"><img src="${esc(base)}safechat-wordmark.png" alt="SafeChat"><div class="meta">SafeChat Admin<br>${esc(new Date().toLocaleString())}</div></header><div class="rule"></div>
+<h1>${esc(s.title)}</h1><p class="sub">${esc(s.subtitle ?? '')}</p>
 <table><thead><tr>${s.cols.map((c) => `<th>${esc(c.header)}</th>`).join('')}</tr></thead>
-<tbody>${s.rows.map((r) => `<tr>${s.cols.map((c) => `<td>${esc(c.value(r))}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`
+<tbody>${s.rows.map((r) => `<tr>${s.cols.map((c) => `<td>${esc(c.value(r))}</td>`).join('')}</tr>`).join('')}</tbody></table>
+<div class="foot">${s.rows.length.toLocaleString()} ${s.rows.length === 1 ? 'row' : 'rows'} · Confidential</div></body></html>`
 }
 
 export function printRows<T>(s: Spec<T>) {
   const f = Object.assign(document.createElement('iframe'), { title: 'Print' })
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'
-  f.onload = () => { f.contentWindow?.focus(); f.contentWindow?.print(); setTimeout(() => f.remove(), 60_000) }
+  f.onload = async () => {
+    // Wait for the letterhead and watermark so they are on the first sheet.
+    const imgs = [...(f.contentDocument?.images ?? [])]
+    await Promise.all(imgs.map((i) => (i.complete ? Promise.resolve() : i.decode().catch(() => {}))))
+    f.contentWindow?.focus(); f.contentWindow?.print(); setTimeout(() => f.remove(), 60_000)
+  }
   f.srcdoc = printHtml(s)
   document.body.append(f)
 }

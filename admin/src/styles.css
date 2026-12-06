@@ -267,3 +267,42 @@ pre.meta { margin: 6px 0 0; padding: 10px; border-radius: 10px; background: var(
 @media (max-width: 560px) { .g4 { grid-template-columns: 1fr 1fr; } .kpi b { font-size: 24px; } .legend { grid-template-columns: 1fr; } .sheet.drawer { border-radius: 0; } .g2e { grid-template-columns: 1fr; } }
 .msg.open .msg-actions { display: flex; }
 .msg-bubble { cursor: default; }
+
+/* ---------- pagination ---------- */
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 10px 14px 10px 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.pager-count b { color: var(--text); font-weight: 700; }
+.pager-nav { display: flex; align-items: center; gap: 4px; }
+.pg { min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: 11px; background: transparent; color: var(--muted); font-weight: 600; transition: background 0.12s, color 0.12s; }
+.pg:hover { background: var(--accent-soft); color: var(--accent); }
+.pg.on { background: var(--grad); color: #fff; box-shadow: 0 8px 18px -10px rgba(123, 44, 191, 0.85); cursor: default; }
+.pg-gap { width: 24px; text-align: center; color: var(--muted); user-select: none; }
+.pg-text { display: none; padding: 0 8px; color: var(--text); font-weight: 600; white-space: nowrap; }
+.pager-size { display: flex; align-items: center; gap: 8px; } .pager-size select { width: auto; height: 36px; padding: 0 8px; }
+.inbox-list .pager { padding: 8px 10px; justify-content: center; } .inbox-list .pager-size span { display: none; }
+@media (max-width: 700px) { .pg, .pg-gap, .pg-edge { display: none; } .pg-text { display: inline; } .pager { justify-content: center; text-align: center; } }
+
+/* ---------- active filters ---------- */
+.filter-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; } .filter-count { margin-right: 4px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px 4px 12px; border: 0; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600; }
+.tag:hover { background: var(--surface-3); }
+.card { scroll-margin-top: 76px; }
+
+/* ---------- printing ----------
+   Reports built by Print/Export carry their own letterhead (see export.ts). These rules brand the page itself
+   when someone uses the browser's own Print (Ctrl+P): sidebar and controls go, the letterhead and a faded logo appear. */
+.print-only { display: none; }
+@media print {
+  @page { size: A4; margin: 14mm 12mm 16mm; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { background: #fff !important; color: #1f2937 !important; height: auto; }
+  .print-only { display: block; } .print-lh.print-only { display: flex; }
+  .side, .topbar, .backdrop, .toasts, .palette-scrim, .scrim, .no-print, .toolbar, .tabs, .pager, .seg, .btn, .icon-btn, .filter-tags, .menu-wrap, .back-btn { display: none !important; }
+  .shell, .main { display: block; min-height: 0; } .content { padding: 0; max-width: none; animation: none; } .content, .reveal, .table-wrap { animation: none !important; }
+  .card { box-shadow: none; background: #fff; border-color: #ddd; }
+  .inbox, .chat { height: auto; min-height: 0; overflow: visible; display: block; } .inbox-scroll, .chat-scroll, .table-wrap { overflow: visible; }
+  thead { display: table-header-group; } tr { break-inside: avoid; }
+  .hero { background: none !important; color: #1f2937; box-shadow: none; border: 1px solid #ddd; } .hero::after { display: none; } .hero p { color: #6b7280; } .hero h1 { color: #1f2937; }
+  .print-wm { position: fixed; left: 50%; top: 50%; width: 230px; transform: translate(-50%, -50%); opacity: 0.12; z-index: 50; pointer-events: none; }
+  .print-lh { justify-content: space-between; align-items: flex-end; gap: 16px; padding-bottom: 8px; } .print-lh img { height: 38px; width: auto; } .print-lh .meta { text-align: right; color: #6b7280; font-size: 11px; line-height: 1.4; }
+  .print-rule { height: 3px; border-radius: 2px; margin-bottom: 14px; background: linear-gradient(90deg, #ff8c00, #d02f86 55%, #7b2cbf); }
+}

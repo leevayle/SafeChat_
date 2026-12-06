@@ -160,7 +160,12 @@ function Shell({ admin, onAdmin, onSignOut }: { admin: Admin; onAdmin: (a: Admin
   const out = async () => { try { await logout() } catch { toast('Signed out locally; the server could not confirm.', 'err') } onSignOut() }
   const name = admin.display_name || admin.username
 
+  const pageLabel = ALL.find((i) => i.id === page)?.label ?? 'SafeChat Admin'
   return (
+    <>
+    <div className="print-only" aria-hidden><img className="print-wm" src="/safechat-logo.png" alt="" /></div>
+    <header className="print-only print-lh" aria-hidden><img src="/safechat-wordmark.png" alt="SafeChat" /><div className="meta"><b>{pageLabel}</b><br />SafeChat Admin · @{admin.username}<br />{new Date().toLocaleString()}</div></header>
+    <div className="print-only print-rule" aria-hidden />
     <div className="shell">
       {open && <div className="backdrop" onClick={() => setOpen(false)} />}
       <aside className={`side ${open ? 'open' : ''}`} aria-label="Primary">
@@ -198,15 +203,16 @@ function Shell({ admin, onAdmin, onSignOut }: { admin: Admin; onAdmin: (a: Admin
           {page === 'users' && <UsersPage admin={admin} initialStatus={params.status} initialQuery={params.q} />}
           {page === 'admins' && <AdminsPage admin={admin} params={params} go={go} />}
           {page === 'support' && <SupportPage admin={admin} />}
-          {page === 'reports' && <ReportsPage />}
-          {page === 'payments' && <PaymentsPage />}
+          {page === 'reports' && <ReportsPage admin={admin} />}
+          {page === 'payments' && <PaymentsPage admin={admin} />}
           {page === 'audit' && <AuditPage admin={admin} />}
-          {page === 'backups' && <BackupsPage />}
+          {page === 'backups' && <BackupsPage admin={admin} />}
           {page === 'account' && <AccountPage admin={admin} onAdmin={onAdmin} onSignedOut={onSignOut} />}
         </ErrorBoundary></div>
       </div>
       {palette && <Palette onClose={() => setPalette(false)} go={go} />}
     </div>
+    </>
   )
 }
 

@@ -37,22 +37,38 @@ async function refresh(): Promise<boolean> {
   return refreshing
 }
 
+/** Turn whatever the server (or whatever sits in front of it) answered into one readable sentence. */
+function failure(status: number, env: Record<string, unknown>): string {
+  const detail = env.detail
+  const fromDetail = typeof detail === 'string' ? detail : Array.isArray(detail) ? detail.map((d) => (d as { msg?: string })?.msg).filter(Boolean).join('; ') : ''
+  const said = (typeof env.message === 'string' && env.message) || fromDetail
+  if (said) return said
+  if (status === 429) return 'Too many attempts. Please wait a minute and try again.'
+  if (status === 502 || status === 503 || status === 504) return 'The server isn’t responding right now. If it was idle it may be starting up, so try again in a moment.'
+  if (status === 404) return 'The portal can’t find the SafeChat API. Check the API address (VITE_API_URL).'
+  if (status === 403) return 'The server refused this request. Check that this site is allowed in the server’s CORS settings.'
+  if (status >= 500) return 'The server hit an error. Try again, and check the server logs if it keeps happening.'
+  return `Request failed (${status})`
+}
+
 export async function api<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body != null && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  const res = await fetch(`${BASE}/api/v1${path}`, { ...init, headers, credentials: 'include' })
+  let res: Response
+  try { res = await fetch(`${BASE}/api/v1${path}`, { ...init, headers, credentials: 'include' }) }
+  catch { throw new Error('Can’t reach the server. Check your connection, the API address (VITE_API_URL), and that this site is allowed in the server’s CORS settings.') }
   if (res.status === 401 && !retried && token) {
     if (await refresh()) return api<T>(path, init, true)
     token = ''
     window.dispatchEvent(new Event('admin:session-expired'))
     throw new Error('Session expired. Please sign in again.')
   }
-  const env = (await res.json().catch(() => ({}))) as Envelope<T> & { detail?: unknown }
-  if (!res.ok || env.success === false) {
-    const detail = typeof env.detail === 'string' ? env.detail : undefined
-    throw new Error(env.message || detail || `Request failed (${res.status})`)
-  }
+  let parsed = true
+  const env = (await res.json().catch(() => { parsed = false; return {} })) as Envelope<T> & Record<string, unknown>
+  if (!res.ok || env.success === false) throw new Error(failure(res.status, env))
+  // A 200 that is not JSON means the API address points at a web page, not at SafeChat.
+  if (!parsed) throw new Error('The API address looks wrong: the server answered with a web page instead of SafeChat data (check VITE_API_URL).')
   return env.data as T
 }
 

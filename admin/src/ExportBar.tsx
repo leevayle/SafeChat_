@@ -37,3 +37,16 @@ export function ExportBar<T>({ spec, disabled }: { spec: () => Promise<Spec<T>> 
     </div>
   )
 }
+
+/** Just a Print button, for a single record such as one support ticket. */
+export function PrintButton<T>({ spec, label = 'Print', iconOnly }: { spec: () => Promise<Spec<T>> | Spec<T>; label?: string; iconOnly?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const toast = useToast()
+  const run = async () => {
+    setBusy(true)
+    try { printRows(await spec()) } catch (e) { toast(e instanceof Error ? e.message : 'Could not print', 'err') } finally { setBusy(false) }
+  }
+  return iconOnly
+    ? <button className="icon-btn" aria-label={label} title={label} disabled={busy} onClick={() => void run()}>{busy ? <LoaderCircle className="spin" size={18} /> : <Printer size={18} />}</button>
+    : <button className="btn" disabled={busy} onClick={() => void run()}>{busy ? <LoaderCircle className="spin" size={16} /> : <Printer size={16} />}{label}</button>
+}

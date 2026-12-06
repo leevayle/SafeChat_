@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarRange, Search } from 'lucide-react'
 import { api, fetchAll, qs, type Admin, type Paged } from '../api'
 import { dayEnd, dayStart, presetRange, ymd, type Preset } from '../dates'
-import type { Col, Spec } from '../export'
+import { stamp, type Col, type Spec } from '../export'
+import { toPage, toSize, useUrlState } from '../listState'
 import { ExportBar } from '../ExportBar'
 import type { AuditRow } from '../types'
-import { Empty, ErrorBox, PageHead, Pager, Pill, Seg, SkPager, SkTable, fmtDate, label, type SkCol } from '../ui'
+import { Empty, ErrorBox, FilterTags, NoResults, PageHead, Pager, Pill, Seg, SkPager, SkTable, fmtDate, label, type SkCol } from '../ui'
 
-const PAGE = 50
+const LATEST = 50
 const cols: Col<AuditRow>[] = [
   { header: 'When', value: (a) => fmtDate(a.timestamp) },
   { header: 'Actor', value: (a) => (a.actor_username ? `@${a.actor_username}` : '') },
@@ -31,9 +32,10 @@ export function AuditPage({ admin }: { admin: Admin }) {
   const [truncated, setTruncated] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [page, setPage] = useState(1)
+  const [u, setU, resetU] = useUrlState({ find: '', page: '1', size: '50' })
+  const find = u.find, page = toPage(u.page), size = toSize(u.size)
   const [open, setOpen] = useState<string | null>(null)
-  const [find, setFind] = useState('')
+  const firstLoad = useRef(true)
   const seq = useRef(0)
 
   // "Latest 50" has no user range: show the dates those 50 rows actually span.
@@ -51,7 +53,7 @@ export function AuditPage({ admin }: { admin: Admin }) {
     setLoading(true); setError('')
     try {
       if (preset === 'latest') {
-        const d = await api<Paged<AuditRow>>(`/admin/audit${qs({ page: 1, page_size: PAGE })}`)
+        const d = await api<Paged<AuditRow>>(`/admin/audit${qs({ page: 1, page_size: LATEST })}`)
         if (id === seq.current) { setRows(d.items); setTruncated(false) }
       } else {
         const from = dayStart(range.from).getTime(); const to = dayEnd(range.to).getTime()
@@ -59,7 +61,8 @@ export function AuditPage({ admin }: { admin: Admin }) {
         const out = await fetchAll<AuditRow>((p) => `/admin/audit${qs({ page: p, page_size: 100 })}`, { cap: 30, stop: (r) => t(r) < from, keep: (r) => t(r) <= to })
         if (id === seq.current) { setRows(out.rows); setTruncated(out.truncated) }
       }
-      if (id === seq.current) setPage(1)
+      // A new date range starts at page 1; the very first load keeps the page from the address.
+      if (id === seq.current) { if (!firstLoad.current) setU({ page: '1' }); firstLoad.current = false }
     } catch (e) { if (id === seq.current) setError(e instanceof Error ? e.message : 'Could not load the audit log') }
     finally { if (id === seq.current) setLoading(false) }
   }
@@ -75,17 +78,18 @@ export function AuditPage({ admin }: { admin: Admin }) {
   }
   const spec = (): Spec<AuditRow> => ({
     title: 'SafeChat audit log',
-    subtitle: `${nice(shown.from)} – ${nice(shown.to)} · ${rows.length.toLocaleString()} entries${truncated ? ' (newest entries only)' : ''} · Exported by @${admin.username} on ${new Date().toLocaleString()}`,
+    subtitle: `${nice(shown.from)} – ${nice(shown.to)} · ${rows.length.toLocaleString()} entries${truncated ? ' (newest entries only)' : ''} · ${stamp(admin.username)}`,
     filename: `safechat-audit_${shown.from}_to_${shown.to}`, cols, rows,
   })
   const needle = find.trim().toLowerCase()
   const filtered = useMemo(() => (needle ? rows.filter((a) => `${a.actor_username ?? ''} ${a.action ?? ''} ${a.resource_type ?? ''} ${a.resource_id ?? ''}`.toLowerCase().includes(needle)) : rows), [rows, needle])
-  const slice = filtered.slice((page - 1) * PAGE, page * PAGE)
+  const slice = filtered.slice((page - 1) * size, page * size)
+  const tags = needle ? [{ id: 'find', label: `Filter: “${find.trim()}”`, onRemove: () => setU({ find: '', page: '1' }) }] : []
 
   return (
     <>
       <PageHead eyebrow="SYSTEM" title="Audit log" sub="Every administrative action, newest first." action={<ExportBar spec={spec} disabled={loading || !rows.length} />} />
-      <div className="toolbar"><div className="search"><Search size={18} /><input placeholder="Filter by admin, action or resource" aria-label="Filter the audit log" value={find} onChange={(e) => { setFind(e.target.value); setPage(1) }} /></div></div>
+      <div className="toolbar"><div className="search"><Search size={18} /><input placeholder="Filter by admin, action or resource" aria-label="Filter the audit log" value={find} onChange={(e) => setU({ find: e.target.value, page: '1' })} /></div></div>
       <div className="toolbar">
         <Seg<Preset> value={preset} onChange={pick} options={OPTIONS} />
         <div className="row range" role="group" aria-label="Date range">
@@ -94,11 +98,12 @@ export function AuditPage({ admin }: { admin: Admin }) {
           <label className="field compact"><span>To</span><input type="date" value={shown.to} max={ymd()} onChange={(e) => edit('to', e.target.value)} /></label>
         </div>
       </div>
+      <FilterTags tags={tags} count={loading ? null : filtered.length} noun="entries" onReset={() => resetU(['find', 'page'])} />
       {invalid && <ErrorBox text="“From” must be on or before “To”." />}
       {error && <ErrorBox text={error} retry={() => void load()} />}
       {truncated && <div className="callout"><CalendarRange size={20} /><div><b>Showing the newest {rows.length.toLocaleString()} entries in this range</b><p>Narrow the dates to see older entries.</p></div></div>}
       <div className="card">
-        {loading ? <SkTable cols={SK} rows={8} /> : !filtered.length ? <Empty text={needle ? 'No entries match your filter.' : preset === 'latest' ? 'No audit entries yet.' : 'No activity in this date range.'} /> : (
+        {loading ? <SkTable cols={SK} rows={8} /> : !filtered.length ? (needle ? <NoResults text="No entries match your filter." onReset={() => resetU(['find', 'page'])} /> : <Empty text={preset === 'latest' ? 'No audit entries yet.' : 'No activity in this date range.'} />) : (
           <div className="table-wrap"><table>
             <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Resource</th><th /></tr></thead>
             <tbody>{slice.map((a) => (
@@ -109,7 +114,7 @@ export function AuditPage({ admin }: { admin: Admin }) {
                 <td><button className="btn sm ghost" onClick={() => setOpen(open === a.id ? null : a.id)}>{open === a.id ? 'Hide' : 'Details'}</button></td></tr>))}</tbody>
           </table></div>
         )}
-        {loading ? <SkPager /> : filtered.length > 0 && <Pager page={page} total={filtered.length} size={PAGE} onPage={setPage} />}
+        {loading ? <SkPager /> : filtered.length > 0 && <Pager page={page} total={filtered.length} size={size} onPage={(p) => setU({ page: String(p) })} onSize={(n) => setU({ size: String(n), page: '1' })} />}
       </div>
     </>
   )

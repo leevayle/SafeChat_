@@ -1,5 +1,5 @@
 import { Component, createContext, type CSSProperties, useCallback, useContext, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Inbox, LoaderCircle, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Inbox, LoaderCircle, X, ChevronsLeft, ChevronsRight, SearchX } from 'lucide-react'
 import { ORIGIN, api } from './api'
 
 /* ---------- formatting ---------- */
@@ -139,19 +139,73 @@ export const ErrorBox = ({ text, retry }: { text: string; retry?: () => void }) 
   <div className="errbox"><AlertCircle size={18} /><span>{text}</span>{retry && <button className="btn ghost sm" onClick={retry}>Retry</button>}</div>
 )
 
-export function Pager({ page, total, size, onPage }: { page: number; total: number; size: number; onPage: (p: number) => void }) {
+/** Which page buttons to show: first, last, the neighbours of the current page, and "…" for the gaps. */
+export function pageWindow(page: number, pages: number): (number | '…')[] {
+  if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1)
+  if (page <= 4) return [1, 2, 3, 4, 5, '…', pages]
+  if (page >= pages - 3) return [1, '…', pages - 4, pages - 3, pages - 2, pages - 1, pages]
+  return [1, '…', page - 1, page, page + 1, '…', pages]
+}
+
+/**
+ * "Showing 26–50 of 163", first / previous / numbered pages / next / last, and rows per page.
+ * A page past the end (after a filter or a refresh shrank the list) is corrected automatically.
+ */
+export function Pager({ page, total, size, onPage, onSize, sizes = [25, 50, 100] }: {
+  page: number; total: number; size: number; onPage: (p: number) => void; onSize?: (s: number) => void; sizes?: number[]
+}) {
   const pages = Math.max(1, Math.ceil(total / size))
-  const from = total ? (page - 1) * size + 1 : 0
+  const at = Math.min(Math.max(1, page), pages)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (total > 0 && page !== at) onPage(at) }, [page, at, total]) // eslint-disable-line react-hooks/exhaustive-deps
+  const go = (p: number) => {
+    const next = Math.min(Math.max(1, p), pages)
+    if (next === at) return
+    onPage(next)
+    // Keep the top of the table in view after jumping from the bottom of a long page.
+    const card = ref.current?.closest('.card') as HTMLElement | null
+    if (card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+  const from = total ? (at - 1) * size + 1 : 0
+  const to = Math.min(at * size, total)
+  const canSize = !!onSize && total > Math.min(...sizes)
+  if (total === 0) return null
   return (
-    <div className="pager">
-      <span>{from}–{Math.min(page * size, total)} of {num(total)}</span>
-      <div>
-        <button className="icon-btn" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)}><ChevronLeft size={18} /></button>
-        <button className="icon-btn" aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)}><ChevronRight size={18} /></button>
-      </div>
+    <div className="pager" ref={ref}>
+      <span className="pager-count">Showing <b>{num(from)}–{num(to)}</b> of <b>{num(total)}</b></span>
+      {pages > 1 && (
+        <nav className="pager-nav" aria-label="Pagination">
+          <button className="icon-btn pg-edge" aria-label="First page" disabled={at <= 1} onClick={() => go(1)}><ChevronsLeft size={18} /></button>
+          <button className="icon-btn" aria-label="Previous page" disabled={at <= 1} onClick={() => go(at - 1)}><ChevronLeft size={18} /></button>
+          <span className="pg-text">Page {at} of {pages}</span>
+          {pageWindow(at, pages).map((p, i) => p === '…'
+            ? <span key={`gap${i}`} className="pg-gap" aria-hidden>…</span>
+            : <button key={p} className={`pg ${p === at ? 'on' : ''}`} aria-label={`Page ${p}`} aria-current={p === at ? 'page' : undefined} onClick={() => go(p)}>{p}</button>)}
+          <button className="icon-btn" aria-label="Next page" disabled={at >= pages} onClick={() => go(at + 1)}><ChevronRight size={18} /></button>
+          <button className="icon-btn pg-edge" aria-label="Last page" disabled={at >= pages} onClick={() => go(pages)}><ChevronsRight size={18} /></button>
+        </nav>)}
+      {canSize && (
+        <label className="pager-size"><span>Rows per page</span>
+          <select aria-label="Rows per page" value={size} onChange={(e) => onSize!(Number(e.target.value))}>{sizes.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>)}
     </div>
   )
 }
+
+/** Active filters as removable tags, the result count for screen readers, and a way to clear everything. */
+export function FilterTags({ tags, count, noun = 'results', onReset }: { tags: { id: string; label: string; onRemove: () => void }[]; count: number | null; noun?: string; onReset?: () => void }) {
+  return (
+    <div className={tags.length ? 'filter-tags' : 'sr-only'}>
+      <span role="status" aria-live="polite" className={tags.length ? 'filter-count' : undefined}>{count === null ? '' : `${num(count)} ${count === 1 ? noun.replace(/s$/, '') : noun}`}</span>
+      {tags.map((t) => <button key={t.id} className="tag" onClick={t.onRemove} aria-label={`Remove filter: ${t.label}`}>{t.label}<X size={13} aria-hidden /></button>)}
+      {tags.length > 1 && onReset && <button className="btn ghost sm" onClick={onReset}>Reset filters</button>}
+    </div>
+  )
+}
+
+/** Nothing matched the filters: say so, and offer the way out. (An empty list uses <Empty>.) */
+export const NoResults = ({ text, onReset }: { text: string; onReset?: () => void }) => (
+  <div className="empty"><SearchX size={26} /><p>{text}</p>{onReset && <button className="btn" onClick={onReset}>Reset filters</button>}</div>
+)
 
 /* ---------- modal / drawer ---------- */
 export function Modal({ title, onClose, children, drawer }: { title: string; onClose: () => void; children: ReactNode; drawer?: boolean }) {
@@ -255,7 +309,7 @@ export function SkTable({ cols, rows = 6 }: { cols: SkCol[]; rows?: number }) {
   )
 }
 export const SkPager = () => (
-  <div className="pager" aria-hidden><Sk w={92} h={12} /><div className="row" style={{ gap: 4 }}><Sk w={34} h={34} r={11} /><Sk w={34} h={34} r={11} /></div></div>
+  <div className="pager" aria-hidden><Sk w={150} h={12} /><div className="row" style={{ gap: 4 }}>{[0, 1, 2, 3, 4].map((i) => <Sk key={i} w={34} h={34} r={11} />)}</div><Sk w={120} h={34} r={11} /></div>
 )
 
 /** Value that only changes after the user stops typing for `ms`. */

@@ -52,3 +52,40 @@ older server still works, but with up to 100 users per request.
 Typecheck (strict) and production build pass. The chat window and the Admins, Support, Users and Overview pages were
 exercised in a simulated browser against a fake server (list, open, mark read, reply, send, react, search, team
 filtering, ticket reply, user drawer). I could not look at the screens in a real browser.
+
+## Printing, pagination and error messages (latest round)
+
+**Printouts and PDFs** (Print and Export → PDF)
+- Coloured **SafeChat.** wordmark as the letterhead at the top, with a brand-colour rule, the report title, and who printed
+  it and when.
+- Your login logo as a **faded watermark in the centre of every page** (about 6 cm wide, 12% opacity).
+- Print prints **all** results that match your filters (up to 3,000 newest), not just the page on screen.
+- The browser's own Print (Ctrl+P) on any page now drops the sidebar and controls and adds the same letterhead and
+  watermark.
+
+**Print and Export on every list**: Users, Admin team, Access requests, Support tickets, Reports, Payments, Audit log and
+Backups (Payments and Audit already had them). A single support ticket also has its own print icon (the whole
+conversation). The Overview has a Print button too.
+
+**Pagination, redesigned** (`Pager` in `ui.tsx`)
+- "Showing 26–50 of 163", first / previous / numbered pages with "…" / next / last, and "Page 3 of 7" on phones.
+- Rows per page: 25, 50 or 100 (Backups: 10, 25, 50).
+- The current page is highlighted, buttons that can't be used are disabled, and a page past the end (after a filter or a
+  refresh) corrects itself.
+- Changing a filter, search or page size returns to page 1. Jumping from the bottom of a long page scrolls the table back
+  into view.
+
+**Things I added that you did not list**
+- Filters, page and page size live in the address, so reload, back and shared links land on the same view
+  (`#/users?status=banned&page=3`).
+- Active filters show as removable tags with the result count (also announced to screen readers) and a "Reset filters"
+  button. "No results for these filters" is now different from "nothing here yet".
+- Clear login and request errors. A rate limit now says "Too many attempts, wait a minute", a sleeping or down server
+  says so, and a wrong API address (`VITE_API_URL`) or CORS problem is named, instead of "Request failed (429)".
+
+## Checks run (this round)
+
+Typecheck and build pass. 33 new checks in a simulated browser: page window maths, every pager button, page-size change,
+out-of-range correction, URL state, the Users list against a fake server (paging, filtering, no-results, reset), the
+print page (wordmark, watermark, escaping), the PDF (5 pages: 1 letterhead + 5 watermarks drawn) and the error messages.
+The earlier 28 chat and page checks still pass. I could not look at a printout or the screens in a real browser.

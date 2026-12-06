@@ -3,10 +3,22 @@ import { LoaderCircle, MessagesSquare, Search, ShieldCheck, ShieldOff, UserCog, 
 import { post, qs, type Admin, type Paged } from '../api'
 import type { Go } from '../App'
 import { ChatPanel } from '../chat/ChatPanel'
+import { stamp, type Col } from '../export'
+import { ExportBar } from '../ExportBar'
+import { toPage, toSize, useUrlState, usePaged } from '../listState'
 import type { RoleRequest, UserRow } from '../types'
-import { ActionDialog, Avatar, Empty, ErrorBox, Modal, PageHead, Pill, Seg, SkTable, Tabs, ago, fmtDate, useDebounced, useFetch, useToast, type SkCol } from '../ui'
+import { ActionDialog, Avatar, Empty, ErrorBox, Modal, NoResults, PageHead, Pager, Pill, Seg, SkTable, SkPager, Tabs, ago, fmtDate, label, useDebounced, useFetch, useToast, type SkCol } from '../ui'
 
 type Tab = 'team' | 'requests' | 'chat'
+const teamCols: Col<UserRow>[] = [
+  { header: 'Name', value: (u) => u.display_name || u.username }, { header: 'Username', value: (u) => `@${u.username}` },
+  { header: 'Role', value: (u) => (u.account_role === 'SUPER_ADMIN' ? 'Superadmin' : 'Admin') }, { header: 'Presence', value: (u) => (u.online ? 'Online' : u.last_seen ? `Last seen ${fmtDate(u.last_seen)}` : 'Offline') },
+  { header: 'Admin since', value: (u) => fmtDate(u.created_at) },
+]
+const requestCols: Col<RoleRequest>[] = [
+  { header: 'User', value: (r) => `@${r.target_username ?? ''}` }, { header: 'Requested by', value: (r) => `@${r.requester_username ?? ''}` }, { header: 'Reason', value: (r) => r.reason },
+  { header: 'Status', value: (r) => label(r.status) }, { header: 'Created', value: (r) => fmtDate(r.created_at) }, { header: 'Decided', value: (r) => (r.decided_at ? fmtDate(r.decided_at) : '') }, { header: 'Decision note', value: (r) => r.decision_reason },
+]
 const ACCESS_SK: SkCol[] = [{ h: 'User', kind: 'two' }, { h: 'Requested by', kind: 'short' }, { h: 'Reason', kind: 'two' }, { h: 'Status', kind: 'pill' }, { h: 'Created', kind: 'short' }, { kind: 'btns' }]
 
 export function AdminsPage({ admin, params, go }: { admin: Admin; params: Record<string, string>; go: Go }) {
@@ -46,11 +58,12 @@ function TeamTab({ admin, go }: { admin: Admin; go: Go }) {
     <>
       <div className="toolbar">
         <div className="search"><Search size={18} /><input placeholder="Search the team" aria-label="Search the team" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <ExportBar disabled={loading || !team.length} spec={() => ({ title: 'SafeChat admin team', subtitle: `${team.length} ${team.length === 1 ? 'administrator' : 'administrators'} · ${stamp(admin.username)}`, filename: 'safechat-admin-team', cols: teamCols, rows: team })} />
         <button className="btn primary" onClick={() => setInvite(true)}><UserPlus size={16} />Add an admin</button>
       </div>
       {error && <ErrorBox text={error} retry={reload} />}
       {loading ? <div className="team">{[0, 1, 2].map((i) => <div key={i} className="card team-card"><SkTable cols={[{ kind: 'two' }]} rows={2} /></div>)}</div>
-        : !team.length ? <div className="card"><Empty text={q ? 'No one on the team matches.' : 'No administrators found.'} /></div>
+        : !team.length ? <div className="card">{q ? <NoResults text="No one on the team matches." onReset={() => setQ('')} /> : <Empty text="No administrators found." />}</div>
         : (
           <div className="team reveal">
             {team.map((u) => {
@@ -126,22 +139,26 @@ function RequestAccess({ onClose, onDone }: { onClose: () => void; onDone: () =>
 /* ---------- Access requests ---------- */
 
 function RequestsTab({ admin, onChanged }: { admin: Admin; onChanged: () => void }) {
-  const [f, setF] = useState('pending')
+  const [u, setU] = useUrlState({ rs: 'pending', page: '1', size: '25' })
+  const f = u.rs, page = toPage(u.page), size = toSize(u.size)
   const [act, setAct] = useState<{ r: RoleRequest; kind: 'approve' | 'reject' } | null>(null)
   const toast = useToast()
-  const { data, error, loading, reload } = useFetch<RoleRequest[]>(`/admin/role-requests${qs({ status: f })}`)
+  const { data, error, loading, reload } = useFetch<RoleRequest[]>(`/admin/role-requests${qs({ status: f === 'all' ? '' : f })}`)
   const sup = admin.role === 'SUPER_ADMIN'
+  const shown = usePaged(data ?? [], page, size)
   return (
     <>
       <div className="callout"><UserCog size={20} /><div><b>Two-person control</b><p>Admins can request access for a user; only a superadmin can approve or reject it. Every decision is audited.</p></div></div>
-      <div className="toolbar"><Seg value={f} onChange={setF} options={[{ id: 'pending', label: 'Pending' }, { id: 'approved', label: 'Approved' }, { id: 'rejected', label: 'Rejected' }, { id: '', label: 'All' }]} /></div>
+      <div className="toolbar"><Seg value={f} onChange={(v) => setU({ rs: v === '' ? 'all' : v, page: '1' })} options={[{ id: 'pending', label: 'Pending' }, { id: 'approved', label: 'Approved' }, { id: 'rejected', label: 'Rejected' }, { id: 'all', label: 'All' }]} />
+        <span className="grow" /><ExportBar disabled={loading || !data?.length} spec={() => ({ title: 'SafeChat admin access requests', subtitle: `${f === 'all' ? 'All statuses' : `Status: ${label(f)}`} · ${(data ?? []).length} requests · ${stamp(admin.username)}`, filename: 'safechat-admin-requests', cols: requestCols, rows: data ?? [] })} /></div>
       {error && <ErrorBox text={error} retry={reload} />}
       <div className="card">{loading ? <SkTable cols={ACCESS_SK} rows={4} /> : !data?.length ? <Empty text="No requests in this view." /> : (
-        <div className="table-wrap"><table><thead><tr><th>User</th><th>Requested by</th><th>Reason</th><th>Status</th><th>Created</th><th /></tr></thead><tbody>{data.map((r) => (
+        <div className="table-wrap"><table><thead><tr><th>User</th><th>Requested by</th><th>Reason</th><th>Status</th><th>Created</th><th /></tr></thead><tbody>{shown.map((r) => (
           <tr key={r.id}><td><b>@{r.target_username}</b><small className="sub">{(r.target_role ?? '').toLowerCase()}</small></td><td>@{r.requester_username}</td>
             <td><span className="clip" style={{ display: 'block' }}>{r.reason}</span>{r.decision_reason && <small className="sub">Decision: {r.decision_reason}</small>}</td>
             <td><Pill value={r.status} /></td><td>{ago(r.created_at)}</td>
-            <td>{sup && r.status === 'pending' ? <div className="row end"><button className="btn sm" onClick={() => setAct({ r, kind: 'reject' })}>Reject</button><button className="btn sm primary" onClick={() => setAct({ r, kind: 'approve' })}>Approve</button></div> : <small>{r.status === 'pending' ? 'Awaiting superadmin' : fmtDate(r.decided_at)}</small>}</td></tr>))}</tbody></table></div>)}</div>
+            <td>{sup && r.status === 'pending' ? <div className="row end"><button className="btn sm" onClick={() => setAct({ r, kind: 'reject' })}>Reject</button><button className="btn sm primary" onClick={() => setAct({ r, kind: 'approve' })}>Approve</button></div> : <small>{r.status === 'pending' ? 'Awaiting superadmin' : fmtDate(r.decided_at)}</small>}</td></tr>))}</tbody></table></div>)}
+        {loading ? <SkPager /> : !!data?.length && <Pager page={page} total={data.length} size={size} onPage={(p) => setU({ page: String(p) })} onSize={(n) => setU({ size: String(n), page: '1' })} />}</div>
       {act && <ActionDialog title={act.kind === 'approve' ? 'Approve admin access' : 'Reject request'} danger={act.kind === 'reject'} confirm={act.kind === 'approve' ? 'Grant admin' : 'Reject'}
         intro={<>Request for <b>@{act.r.target_username}</b>.</>} onClose={() => setAct(null)}
         onSubmit={async (reason) => { await post(`/admin/role-requests/${act.r.id}/${act.kind}`, { reason }); toast('Decision recorded.'); void reload(); onChanged() }} />}

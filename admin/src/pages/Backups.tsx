@@ -1,13 +1,24 @@
 import { useEffect, useState } from 'react'
 import { Clock, Download, LoaderCircle, Play, Trash2 } from 'lucide-react'
 import { localDT } from '../dates'
-import { api, del, downloadBackup, post } from '../api'
+import { api, del, downloadBackup, post, type Admin } from '../api'
+import { stamp, type Col, type Spec } from '../export'
+import { ExportBar } from '../ExportBar'
+import { toPage, toSize, useUrlState, usePaged } from '../listState'
 import type { BackupFile, BackupJob } from '../types'
-import { Empty, ErrorBox, Modal, PageHead, Pill, Sk, SkTable, bytes, fmtDate, label, num, useFetch, useToast, type SkCol } from '../ui'
+import { Empty, ErrorBox, Modal, PageHead, Pager, Pill, Sk, SkTable, bytes, fmtDate, label, num, useFetch, useToast, type SkCol } from '../ui'
 
 const SK: SkCol[] = [{ h: 'File', kind: 'text' }, { h: 'Scope', kind: 'pill' }, { h: 'Documents', kind: 'short' }, { h: 'Size', kind: 'short' }, { h: 'Created', kind: 'text' }, { kind: 'btns' }]
 
-export function BackupsPage() {
+const backupCols: Col<BackupFile>[] = [
+  { header: 'File', value: (f) => f.filename }, { header: 'Scope', value: (f) => label(f.scope ?? 'full') }, { header: 'Documents', value: (f) => f.document_count },
+  { header: 'Size', value: (f) => bytes(f.size_bytes) }, { header: 'Data up to', value: (f) => (f.until ? fmtDate(f.until) : '') }, { header: 'Created', value: (f) => fmtDate(f.created_at) },
+]
+const BACKUP_SIZES = [10, 25, 50]
+
+export function BackupsPage({ admin }: { admin: Admin }) {
+  const [pg, setPg] = useUrlState({ page: '1', size: '10' })
+  const page = toPage(pg.page), size = toSize(pg.size, BACKUP_SIZES)
   const scopes = useFetch<{ scopes: { id: string; label: string }[] }>('/admin/backups/scopes')
   const list = useFetch<{ files: BackupFile[]; jobs: BackupJob[] }>('/admin/backups')
   const [scope, setScope] = useState('full')
@@ -45,10 +56,13 @@ export function BackupsPage() {
     } catch (e) { toast(e instanceof Error ? e.message : 'Could not start backup', 'err') } finally { setStarting(false) }
   }
   const running = !!jobId
+  const shown = usePaged(list.data?.files ?? [], page, size)
 
   return (
     <>
-      <PageHead eyebrow="SYSTEM" title="Backups" sub="Create point-in-time archives of your data and download them securely." />
+      <PageHead eyebrow="SYSTEM" title="Backups" sub="Create point-in-time archives of your data and download them securely." action={<ExportBar disabled={list.loading || !list.data?.files.length} spec={(): Spec<BackupFile> => ({
+        title: 'SafeChat backups', subtitle: `${(list.data?.files.length ?? 0).toLocaleString()} backup files · ${stamp(admin.username)}`, filename: 'safechat-backups', cols: backupCols, rows: list.data?.files ?? [],
+      })} />} />
       <section className="card card-pad" style={{ marginBottom: 16 }}>
         <h3>New backup</h3>
         <div className="row wrap" style={{ alignItems: 'flex-end' }}>
@@ -64,10 +78,11 @@ export function BackupsPage() {
       {list.error && <ErrorBox text={list.error} retry={list.reload} />}
       <div className="card">
         {list.loading ? <SkTable cols={SK} rows={4} /> : !list.data?.files.length ? <Empty text="No backups yet. Start one above." /> : (
-          <div className="table-wrap"><table><thead><tr><th>File</th><th>Scope</th><th>Documents</th><th>Size</th><th>Created</th><th /></tr></thead><tbody>{list.data.files.map((f) => (
+          <div className="table-wrap"><table><thead><tr><th>File</th><th>Scope</th><th>Documents</th><th>Size</th><th>Created</th><th /></tr></thead><tbody>{shown.map((f) => (
             <tr key={f.filename}><td><b className="clip" style={{ display: 'block' }}>{f.filename}</b></td><td><Pill value="mute" text={label(f.scope ?? 'full')} /></td><td>{f.document_count != null ? num(f.document_count) : '—'}</td><td>{bytes(f.size_bytes)}</td><td>{fmtDate(f.created_at)}</td>
               <td><div className="row end"><button className="btn sm" onClick={() => void downloadBackup(f.filename).catch(() => toast('Download failed', 'err'))}><Download size={14} />Download</button>
                 <button className="icon-btn" aria-label={`Delete ${f.filename}`} onClick={() => setRm(f)}><Trash2 size={17} /></button></div></td></tr>))}</tbody></table></div>)}
+        {!list.loading && !!list.data?.files.length && <Pager page={page} total={list.data.files.length} size={size} sizes={BACKUP_SIZES} onPage={(p) => setPg({ page: String(p) })} onSize={(n) => setPg({ size: String(n), page: '1' })} />}
       </div>
       {rm && (
         <Modal title="Delete backup" onClose={() => setRm(null)}>
