@@ -18,7 +18,7 @@ const BACKUP_SIZES = [10, 25, 50]
 
 export function BackupsPage({ admin }: { admin: Admin }) {
   const [pg, setPg] = useUrlState({ page: '1', size: '10' })
-  const page = toPage(pg.page), size = toSize(pg.size, BACKUP_SIZES)
+  const page = toPage(pg.page), size = toSize(pg.size, BACKUP_SIZES, 10)
   const scopes = useFetch<{ scopes: { id: string; label: string }[] }>('/admin/backups/scopes')
   const list = useFetch<{ files: BackupFile[]; jobs: BackupJob[] }>('/admin/backups')
   const [scope, setScope] = useState('full')

@@ -89,3 +89,25 @@ Typecheck and build pass. 33 new checks in a simulated browser: page window math
 out-of-range correction, URL state, the Users list against a fake server (paging, filtering, no-results, reset), the
 print page (wordmark, watermark, escaping), the PDF (5 pages: 1 letterhead + 5 watermarks drawn) and the error messages.
 The earlier 28 chat and page checks still pass. I could not look at a printout or the screens in a real browser.
+
+## Letterhead and pagination, second pass
+
+**Letterhead** (Print, PDF, and the browser's own Print):
+- Left to right: the **emblem**, then the coloured **SafeChat.** wordmark. On the right: "SafeChat Admin", then the company
+  **email**, then the company **phone in bold**. A brand-colour rule closes the header, then the title and the rest.
+- The email and phone come from `admin/.env`: `VITE_COMPANY_EMAIL` and `VITE_COMPANY_PHONE` (see `.env.example`). A line
+  that is empty is left out. Rebuild or restart the portal after changing them (Vite reads them at build time).
+- The faded logo watermark is unchanged (centre of every page).
+
+**Pagination** (`Pager` in `ui.tsx`):
+- **Rows per page** is now a proper dropdown (10, 25, 50, 100; Backups 10, 25, 50). It appears as soon as there is more
+  data than the smallest size, works with the keyboard (arrows, Home, End, Esc) and opens upward from the bar.
+- **Page box**: "Page [ 3 ] of 20". Type a number and press Enter (or click away) to jump. Letters are ignored and a number
+  past the end goes to the last page. Shown on lists with more than 7 pages, and always on phones, where the numbered
+  buttons give way to Previous, the page box and Next.
+- The bar **sticks to the bottom of the screen** while a long table is on view, so you never scroll to reach it.
+- Still included: "Showing 26–50 of 163", first / previous / numbered pages with "…" / next / last, automatic correction
+  of a page past the end, and return to page 1 when a filter or the page size changes.
+
+Checks: 49 simulated-browser checks pass for the pager, URL state, print page, PDF and error messages, plus the earlier
+28 chat and page checks. I could not look at the screens or a printout in a real browser.

@@ -28,10 +28,10 @@ export function useUrlState<T extends Record<string, string>>(defaults: T) {
   return [state, update, reset] as const
 }
 
-export const SIZES = [25, 50, 100]
+export const SIZES = [10, 25, 50, 100]
 /** `?page=` and `?size=` as safe numbers. */
 export const toPage = (v: string) => Math.max(1, Math.floor(Number(v)) || 1)
-export const toSize = (v: string, allowed = SIZES) => (allowed.includes(Number(v)) ? Number(v) : allowed[0])
+export const toSize = (v: string, allowed = SIZES, fallback = 25) => (allowed.includes(Number(v)) ? Number(v) : allowed.includes(fallback) ? fallback : allowed[0])
 
 /** Page through a list that is already in memory. */
 export function usePaged<T>(items: T[], page: number, size: number) {

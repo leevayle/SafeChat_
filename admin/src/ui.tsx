@@ -1,5 +1,5 @@
 import { Component, createContext, type CSSProperties, useCallback, useContext, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react'
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Inbox, LoaderCircle, X, ChevronsLeft, ChevronsRight, SearchX } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Inbox, LoaderCircle, X, ChevronsLeft, ChevronsRight, SearchX, Check, ChevronDown } from 'lucide-react'
 import { ORIGIN, api } from './api'
 
 /* ---------- formatting ---------- */
@@ -147,11 +147,71 @@ export function pageWindow(page: number, pages: number): (number | '…')[] {
   return [1, '…', page - 1, page, page + 1, '…', pages]
 }
 
+/** Rows-per-page dropdown: opens upward (the bar sits at the bottom), full keyboard support. */
+function RowsMenu({ size, sizes, onSize }: { size: number; sizes: number[]; onSize: (n: number) => void }) {
+  const [open, setOpen] = useState(false)
+  const wrap = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const items = useRef<(HTMLButtonElement | null)[]>([])
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('mousedown', away)
+    return () => document.removeEventListener('mousedown', away)
+  }, [open])
+  useEffect(() => { if (open) items.current[Math.max(0, sizes.indexOf(size))]?.focus() }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const close = (refocus = true) => { setOpen(false); if (refocus) trigger.current?.focus() }
+  const move = (e: React.KeyboardEvent, i: number) => {
+    const n = sizes.length
+    const to = e.key === 'ArrowDown' ? (i + 1) % n : e.key === 'ArrowUp' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1
+    if (to >= 0) { e.preventDefault(); items.current[to]?.focus() }
+    else if (e.key === 'Escape') { e.preventDefault(); close() }
+    else if (e.key === 'Tab') close(false)
+  }
+  return (
+    <div className="rows" ref={wrap}>
+      <span className="rows-label" id="rows-label">Rows per page</span>
+      <button ref={trigger} type="button" className="rows-btn" aria-haspopup="listbox" aria-expanded={open} aria-labelledby="rows-label rows-value" onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true) } }}>
+        <span id="rows-value">{size}</span><ChevronDown size={15} aria-hidden />
+      </button>
+      {open && (
+        <ul className="rows-pop" role="listbox" aria-label="Rows per page">
+          {sizes.map((n, i) => (
+            <li key={n} role="option" aria-selected={n === size}>
+              <button type="button" ref={(el) => { items.current[i] = el }} className={n === size ? 'on' : ''} onKeyDown={(e) => move(e, i)} onClick={() => { close(); if (n !== size) onSize(n) }}>
+                <span>{n} rows</span>{n === size && <Check size={15} aria-hidden />}
+              </button>
+            </li>))}
+        </ul>)}
+    </div>
+  )
+}
+
+/** "Page [ 3 ] of 20": shows where you are and jumps on Enter or when you leave the box. */
+function Jump({ at, pages, go }: { at: number; pages: number; go: (p: number) => void }) {
+  const [v, setV] = useState(String(at))
+  useEffect(() => setV(String(at)), [at])
+  const commit = () => {
+    const n = Math.floor(Number(v))
+    if (v && Number.isFinite(n) && n >= 1) { if (n !== at || n > pages) go(Math.min(n, pages)); setV(String(Math.min(n, pages))) } else setV(String(at))
+  }
+  return (
+    <label className={`pg-jump ${pages > 7 ? 'wide' : ''}`}>
+      <span>Page</span>
+      <input inputMode="numeric" pattern="[0-9]*" aria-label="Go to page" value={v} size={String(pages).length + 1}
+        onChange={(e) => setV(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit() } }} onBlur={commit} onFocus={(e) => e.target.select()} />
+      <span>of {num(pages)}</span>
+    </label>
+  )
+}
+
 /**
- * "Showing 26–50 of 163", first / previous / numbered pages / next / last, and rows per page.
- * A page past the end (after a filter or a refresh shrank the list) is corrected automatically.
+ * Pagination: "Showing 26–50 of 163", first / previous / numbered pages / next / last, a "go to page" box,
+ * and a rows-per-page dropdown (shown once there is more data than the smallest page size).
+ * Sticks to the bottom of the screen while a long table is on view. A page past the end corrects itself.
  */
-export function Pager({ page, total, size, onPage, onSize, sizes = [25, 50, 100] }: {
+export function Pager({ page, total, size, onPage, onSize, sizes = [10, 25, 50, 100] }: {
   page: number; total: number; size: number; onPage: (p: number) => void; onSize?: (s: number) => void; sizes?: number[]
 }) {
   const pages = Math.max(1, Math.ceil(total / size))
@@ -177,16 +237,14 @@ export function Pager({ page, total, size, onPage, onSize, sizes = [25, 50, 100]
         <nav className="pager-nav" aria-label="Pagination">
           <button className="icon-btn pg-edge" aria-label="First page" disabled={at <= 1} onClick={() => go(1)}><ChevronsLeft size={18} /></button>
           <button className="icon-btn" aria-label="Previous page" disabled={at <= 1} onClick={() => go(at - 1)}><ChevronLeft size={18} /></button>
-          <span className="pg-text">Page {at} of {pages}</span>
           {pageWindow(at, pages).map((p, i) => p === '…'
             ? <span key={`gap${i}`} className="pg-gap" aria-hidden>…</span>
             : <button key={p} className={`pg ${p === at ? 'on' : ''}`} aria-label={`Page ${p}`} aria-current={p === at ? 'page' : undefined} onClick={() => go(p)}>{p}</button>)}
+          <Jump at={at} pages={pages} go={go} />
           <button className="icon-btn" aria-label="Next page" disabled={at >= pages} onClick={() => go(at + 1)}><ChevronRight size={18} /></button>
           <button className="icon-btn pg-edge" aria-label="Last page" disabled={at >= pages} onClick={() => go(pages)}><ChevronsRight size={18} /></button>
         </nav>)}
-      {canSize && (
-        <label className="pager-size"><span>Rows per page</span>
-          <select aria-label="Rows per page" value={size} onChange={(e) => onSize!(Number(e.target.value))}>{sizes.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>)}
+      {canSize && <RowsMenu size={size} sizes={sizes} onSize={onSize!} />}
     </div>
   )
 }

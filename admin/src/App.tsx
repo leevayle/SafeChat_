@@ -6,6 +6,7 @@ import {
 import { login, logout, put, restoreSession, type Admin } from './api'
 import { Avatar, Busy, ErrorBoundary, Sk, SkTable, ToastHost, useFetch, useToast } from './ui'
 import { useTheme } from './theme'
+import { company } from './company'
 import type { Health, Overview as OverviewData } from './types'
 import { Overview, OverviewSkeleton } from './pages/Overview'
 import { UsersPage } from './pages/Users'
@@ -164,8 +165,12 @@ function Shell({ admin, onAdmin, onSignOut }: { admin: Admin; onAdmin: (a: Admin
   return (
     <>
     <div className="print-only" aria-hidden><img className="print-wm" src="/safechat-logo.png" alt="" /></div>
-    <header className="print-only print-lh" aria-hidden><img src="/safechat-wordmark.png" alt="SafeChat" /><div className="meta"><b>{pageLabel}</b><br />SafeChat Admin · @{admin.username}<br />{new Date().toLocaleString()}</div></header>
+    <header className="print-only print-lh" aria-hidden>
+      <div className="brand"><img className="emb" src="/safechat-emblem.png" alt="" /><img className="txt" src="/safechat-wordmark.png" alt="SafeChat" /></div>
+      <div className="meta">SafeChat Admin{company.email && <><br />{company.email}</>}{company.phone && <><br /><b>{company.phone}</b></>}</div>
+    </header>
     <div className="print-only print-rule" aria-hidden />
+    <p className="print-only print-title" aria-hidden><b>{pageLabel}</b> · Printed by @{admin.username} · {new Date().toLocaleString()}</p>
     <div className="shell">
       {open && <div className="backdrop" onClick={() => setOpen(false)} />}
       <aside className={`side ${open ? 'open' : ''}`} aria-label="Primary">
