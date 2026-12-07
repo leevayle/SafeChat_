@@ -497,16 +497,52 @@ function Bubble({ msg: m, meId, showName, gap, open, reacting, onToggle, onReact
 
 function NewChat({ onClose, meId, onOpened }: { onClose: () => void; meId: string; onOpened: (c: Chat) => void }) {
   const [q, setQ] = useState('')
-  const dq = useDebounced(q, 300).trim().replace(/^@/, '')
-  const [people, setPeople] = useState<Person[] | null>(null)
+  const dq = q.trim().replace(/^@/, '').toLowerCase()
+  const [contacts, setContacts] = useState<Person[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState('')
+
   useEffect(() => {
-    if (dq.length < 2) { setPeople(null); return }
     let live = true
-    api<Person[]>(`/users/search/${encodeURIComponent(dq)}`).then((l) => live && setPeople((l ?? []).filter((p) => p.id !== meId))).catch((e) => { if (live) { setPeople([]); setErr(e instanceof Error ? e.message : 'Search failed') } })
+    // Only accepted personal contacts — never the full user directory
+    api<any>('/contacts')
+      .then((raw) => {
+        if (!live) return
+        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.contacts) ? raw.contacts : []
+        const mapped: Person[] = list
+          .map((c: any) => {
+            const id = String(c.contact_user_id || c.user_id || c.peer_id || c.id || '')
+            if (!id || id === meId) return null
+            return {
+              id,
+              username: String(c.username || '').replace(/^@/, ''),
+              display_name: String(c.nickname || c.display_name || c.name || c.username || 'Contact'),
+              profile_photo: c.profile_photo ?? c.photo ?? null,
+            } as Person
+          })
+          .filter(Boolean) as Person[]
+        // Dedupe by id
+        const seen = new Set<string>()
+        setContacts(mapped.filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true))))
+      })
+      .catch((e) => {
+        if (!live) return
+        setContacts([])
+        setErr(e instanceof Error ? e.message : 'Could not load your contacts')
+      })
     return () => { live = false }
-  }, [dq, meId])
+  }, [meId])
+
+  const people = !contacts
+    ? null
+    : !dq
+      ? contacts
+      : contacts.filter((p) => {
+          const name = (p.display_name || '').toLowerCase()
+          const user = (p.username || '').toLowerCase()
+          return name.includes(dq) || user.includes(dq)
+        })
+
   const open = async (p: Person) => {
     setBusy(p.id); setErr('')
     try {
@@ -514,21 +550,43 @@ function NewChat({ onClose, meId, onOpened }: { onClose: () => void; meId: strin
       onOpened(mapPrivate(conv, meId))
     } catch (e) { setErr(e instanceof Error ? e.message : 'Could not open that chat') } finally { setBusy(null) }
   }
+
   return (
     <Modal title="New message" onClose={onClose}>
       <div className="stack">
-        <div className="search" style={{ flex: 'none' }}><Search size={17} /><input autoFocus placeholder="Search by username or name" aria-label="Search people" value={q} onChange={(e) => { setQ(e.target.value); setErr('') }} /></div>
+        <div className="search" style={{ flex: 'none' }}>
+          <Search size={17} />
+          <input
+            autoFocus
+            placeholder="Search your contacts"
+            aria-label="Search your contacts"
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setErr('') }}
+          />
+        </div>
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+          You can only message people in your personal contacts.
+        </p>
         {err && <ErrorBox text={err} />}
         <div style={{ minHeight: 120 }}>
-          {dq.length < 2 ? <p className="muted" style={{ margin: 0 }}>Type at least 2 characters.</p>
-            : people === null ? <div className="row"><LoaderCircle className="spin" size={16} /><span className="muted">Searching…</span></div>
-            : !people.length ? <p className="muted" style={{ margin: 0 }}>No one found for “{dq}”.</p>
-            : people.map((p) => (
+          {people === null ? (
+            <div className="row"><LoaderCircle className="spin" size={16} /><span className="muted">Loading contacts…</span></div>
+          ) : !contacts?.length ? (
+            <p className="muted" style={{ margin: 0 }}>No contacts yet. Add friends in the SafeChat app first.</p>
+          ) : !people.length ? (
+            <p className="muted" style={{ margin: 0 }}>No contacts match “{q.trim()}”.</p>
+          ) : (
+            people.map((p) => (
               <button key={p.id} className="person" disabled={busy !== null} onClick={() => void open(p)}>
                 <Avatar name={p.display_name || p.username} photo={p.profile_photo} />
-                <div className="grow"><b style={{ display: 'block' }}>{p.display_name || p.username}</b><small>@{p.username}</small></div>
+                <div className="grow">
+                  <b style={{ display: 'block' }}>{p.display_name || p.username}</b>
+                  <small>@{p.username}</small>
+                </div>
                 {busy === p.id && <LoaderCircle className="spin" size={16} />}
-              </button>))}
+              </button>
+            ))
+          )}
         </div>
       </div>
     </Modal>
