@@ -53,7 +53,8 @@ export function Overview({ ov, health, error, reload, go, name, greeting }: { ov
           </div>
         </section>
       </div>
-      <section className="card card-pad reveal mt">
+
+    <section className="card card-pad reveal mt">
         <h3>Quick actions</h3>
         <div className="quick">
           <button onClick={() => go('admins', { tab: 'chat' })}><span className="chip-icon"><MessagesSquare size={18} /></span>Open my chats<small>Read and reply as yourself</small></button>
@@ -62,6 +63,7 @@ export function Overview({ ov, health, error, reload, go, name, greeting }: { ov
           <button onClick={() => go('backups')}><span className="chip-icon"><ArchiveRestore size={18} /></span>Create a backup<small>Point-in-time archive</small></button>
         </div>
       </section>
+
       <div className="grid g2 reveal" style={{ marginTop: 16 }}>
         <section className="card card-pad">
           <h3>Needs attention</h3>

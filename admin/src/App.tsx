@@ -166,7 +166,7 @@ function Shell({ admin, onAdmin, onSignOut }: { admin: Admin; onAdmin: (a: Admin
     <>
     <div className="print-only" aria-hidden><img className="print-wm" src="/safechat-logo.png" alt="" /></div>
     <header className="print-only print-lh" aria-hidden>
-      <div className="brand"><img className="emb" src="/safechat-emblem.png" alt="" /><img className="txt" src="/safechat-wordmark.png" alt="SafeChat" /></div>
+      <div className="brand"><img className="emb" src="/safechat-emblem-filled.png" alt="" /><img className="txt" src="/safechat-wordmark-filled.png" alt="SafeChat" /></div>
       <div className="meta">SafeChat Admin{company.email && <><br />{company.email}</>}{company.phone && <><br /><b>{company.phone}</b></>}</div>
     </header>
     <div className="print-only print-rule" aria-hidden />

@@ -312,7 +312,7 @@ pre.meta { margin: 6px 0 0; padding: 10px; border-radius: 10px; background: var(
   thead { display: table-header-group; } tr { break-inside: avoid; }
   .hero { background: none !important; color: #1f2937; box-shadow: none; border: 1px solid #ddd; } .hero::after { display: none; } .hero p { color: #6b7280; } .hero h1 { color: #1f2937; }
   .print-wm { position: fixed; left: 50%; top: 50%; width: 230px; transform: translate(-50%, -50%); opacity: 0.12; z-index: 50; pointer-events: none; }
-  .print-lh { justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 10px; } .print-lh .brand { display: flex; align-items: center; gap: 12px; } .print-lh .emb { height: 52px; width: auto; } .print-lh .txt { height: 28px; width: auto; }
+  .print-lh { justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 4px; } .print-lh .brand { display: flex; align-items: center; gap: 8px; } .print-lh .emb { height: 34px; width: auto; display: block; } .print-lh .txt { height: 24px; width: auto; display: block; object-fit: contain; }
   .print-lh .meta { text-align: right; color: #6b7280; font-size: 11px; line-height: 1.5; } .print-lh .meta b { color: #111827; } .print-title { margin: 0 0 12px; color: #6b7280; font-size: 12px; } .print-title b { color: #111827; font-size: 15px; }
   .print-rule { height: 3px; border-radius: 2px; margin-bottom: 14px; background: linear-gradient(90deg, #ff8c00, #d02f86 55%, #7b2cbf); }
 }

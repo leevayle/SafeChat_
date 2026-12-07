@@ -15,9 +15,9 @@ async function loadImg(path: string): Promise<BrandImg> {
   const size = await new Promise<{ w: number; h: number }>((res, rej) => { const i = new Image(); i.onload = () => res({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => rej(new Error('image')); i.src = data })
   return { data, ...size }
 }
-/** Fetches the brand images once: the emblem, the coloured "SafeChat." wordmark and the full logo (the watermark). */
+/** Fetches the brand images once: filled emblem + wordmark for the letterhead, original stacked logo for the watermark. */
 let brandCache: Promise<Brand> | null = null
-export const loadBrand = (): Promise<Brand> => (brandCache ??= Promise.all([loadImg('safechat-emblem.png'), loadImg('safechat-wordmark.png'), loadImg('safechat-logo.png')]).then(([emblem, wordmark, logo]) => ({ emblem, wordmark, logo })).catch((e) => { brandCache = null; throw e }))
+export const loadBrand = (): Promise<Brand> => (brandCache ??= Promise.all([loadImg('safechat-emblem-filled.png'), loadImg('safechat-wordmark-filled.png'), loadImg('safechat-logo.png')]).then(([emblem, wordmark, logo]) => ({ emblem, wordmark, logo })).catch((e) => { brandCache = null; throw e }))
 export type Fmt = 'csv' | 'xlsx' | 'pdf' | 'json'
 /** "Printed by @name · 6 Dec 2026, 14:05" for report subtitles. */
 export const stamp = (who?: string) => `${who ? `Printed by @${who} · ` : ''}${new Date().toLocaleString()}`
@@ -70,18 +70,18 @@ export async function buildBlob<T>(fmt: Fmt, s: Spec<T>, brand?: Brand | null, c
   // Letterhead: emblem and the coloured "SafeChat." wordmark on the left; company name, email and phone (bold) on the right.
   let top = 40
   if (brand) {
-    const eh = 40, ew = (eh * brand.emblem.w) / brand.emblem.h
-    const wh = 22, ww = (wh * brand.wordmark.w) / brand.wordmark.h
+    const eh = 28, ew = (eh * brand.emblem.w) / brand.emblem.h
+    const wh = 18, ww = (wh * brand.wordmark.w) / brand.wordmark.h
     doc.addImage(brand.emblem.data, 'PNG', 40, 28, ew, eh)
-    doc.addImage(brand.wordmark.data, 'PNG', 40 + ew + 10, 28 + (eh - wh) / 2, ww, wh)
-    top = 28 + eh + 10
+    doc.addImage(brand.wordmark.data, 'PNG', 40 + ew + 8, 28 + (eh - wh) / 2, ww, wh)
+    top = 28 + eh + 6
   }
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(107, 114, 128)
   let ry = 38
   doc.text('SafeChat Admin', W - 40, ry, { align: 'right' })
   if (co.email) { ry += 12; doc.text(co.email, W - 40, ry, { align: 'right' }) }
   if (co.phone) { ry += 12; doc.setFont('helvetica', 'bold'); doc.setTextColor(31, 41, 55); doc.text(co.phone, W - 40, ry, { align: 'right' }); doc.setFont('helvetica', 'normal') }
-  top = Math.max(top, ry + 12)
+  top = Math.max(top, ry + 6)
   const stops: [number, number, number][] = [[255, 140, 0], [208, 47, 134], [123, 44, 191]]
   const steps = 90, band = (W - 80) / steps
   for (let k = 0; k < steps; k++) {
@@ -134,8 +134,8 @@ export function printHtml<T>(s: Spec<T>, base = `${location.origin}${import.meta
 @page{size:A4 landscape;margin:12mm 12mm 14mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{font:11px/1.4 system-ui,Segoe UI,Arial,sans-serif;color:#1f2937;margin:0}
 .wm{position:fixed;left:50%;top:50%;width:230px;transform:translate(-50%,-50%);opacity:.12;z-index:5;pointer-events:none}
-.lh{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:10px}
-.brand{display:flex;align-items:center;gap:12px}.brand .emb{height:52px;width:auto;display:block}.brand .txt{height:28px;width:auto;display:block}
+.lh{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:4px}
+.brand{display:flex;align-items:center;gap:8px}.brand .emb{height:34px;width:auto;display:block}.brand .txt{height:24px;width:auto;display:block;object-fit:contain}
 .meta{text-align:right;color:#6b7280;font-size:10.5px;line-height:1.5}.meta b{color:#111827;font-size:11.5px}
 .rule{height:3px;border-radius:2px;background:linear-gradient(90deg,#ff8c00,#d02f86 55%,#7b2cbf);margin-bottom:12px}
 h1{font-size:19px;margin:0 0 3px}.sub{margin:0 0 12px;color:#6b7280}
@@ -144,7 +144,7 @@ th{background:#7b2cbf;color:#fff;text-align:left;padding:5px 6px;font-size:10px}
 td{padding:5px 6px;border-bottom:1px solid #e5e7eb;vertical-align:top;word-break:break-word}tr{break-inside:avoid}tr:nth-child(even) td{background:#f7f2fc}
 .foot{margin-top:10px;color:#9ca3af;font-size:9px;text-align:right}</style></head><body>
 <img class="wm" src="${esc(base)}safechat-logo.png" alt="">
-<header class="lh"><div class="brand"><img class="emb" src="${esc(base)}safechat-emblem.png" alt=""><img class="txt" src="${esc(base)}safechat-wordmark.png" alt="SafeChat"></div>
+<header class="lh"><div class="brand"><img class="emb" src="${esc(base)}safechat-emblem-filled.png" alt=""><img class="txt" src="${esc(base)}safechat-wordmark-filled.png" alt="SafeChat"></div>
 <div class="meta">SafeChat Admin${co.email ? `<br>${esc(co.email)}` : ''}${co.phone ? `<br><b>${esc(co.phone)}</b>` : ''}</div></header><div class="rule"></div>
 <h1>${esc(s.title)}</h1><p class="sub">${esc(s.subtitle ?? '')}</p>
 <table><thead><tr>${s.cols.map((c) => `<th>${esc(c.header)}</th>`).join('')}</tr></thead>
