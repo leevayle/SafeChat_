@@ -3,7 +3,7 @@ import asyncio
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Literal, Optional
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, Query
@@ -1134,3 +1134,158 @@ async def delete_backup(filename: str, user: dict = Depends(require_roles(Role.A
         raise NotFoundError("Backup file not found")
     await _write_audit(user, "backup_deleted", "backup", filename, {})
     return success_response("Backup deleted", {"filename": filename})
+
+
+# ---------------------------------------------------------------------------
+# Official communications (admin broadcast → inbox / notifications / email)
+# ---------------------------------------------------------------------------
+
+
+class CommunicationBody(BaseModel):
+    audience: Literal["all", "premium", "pro", "custom"]
+    # Multi-select preferred; "channel" kept for backward compatibility
+    channels: Optional[list[str]] = None
+    channel: Optional[Literal["inbox", "notification", "email", "both"]] = None
+    title: Optional[str] = Field(default=None, max_length=120)
+    body: str = Field(default="", max_length=8000)
+    user_ids: Optional[list[str]] = None
+    media_attachments: Optional[list[dict]] = None
+    format: Optional[str] = Field(default="markdown", max_length=20)
+    schedule_at: Optional[str] = None  # ISO-8601
+    # Force pending_approval even for superadmins (e.g. draft submit)
+    submit_only: bool = False
+
+
+@router.get("/communications/audience-counts")
+async def communication_audience_counts(user: dict = Depends(require_roles(Role.ADMIN))):
+    from app.services.communication_service import CommunicationService
+
+    counts = await CommunicationService.audience_counts()
+    return success_response("Audience counts", counts)
+
+
+@router.get("/communications/dashboard")
+async def communications_dashboard(user: dict = Depends(require_roles(Role.ADMIN))):
+    from app.services.communication_service import CommunicationService
+
+    data = await CommunicationService.dashboard()
+    return success_response("Communications dashboard", data)
+
+
+@router.get("/communications")
+async def list_communications(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(25, ge=1, le=100),
+    status: Optional[str] = Query(default=None),
+    user: dict = Depends(require_roles(Role.ADMIN)),
+):
+    from app.services.communication_service import CommunicationService
+
+    data = await CommunicationService.list_history(limit=page_size, page=page, status=status)
+    return success_response("Communications", data)
+
+
+@router.post("/communications")
+async def send_communication(
+    body: CommunicationBody,
+    user: dict = Depends(require_roles(Role.ADMIN)),
+):
+    from app.services.communication_service import CommunicationService
+
+    if body.audience == "custom" and not body.user_ids:
+        raise ValidationError("Custom audience requires user_ids")
+    text = (body.body or "").strip()
+    title = (body.title or "").strip() or None
+    media = body.media_attachments or []
+    if not text and not title and not media:
+        raise ValidationError("Provide a title, message body, or media")
+
+    schedule_at = None
+    if body.schedule_at:
+        raw = body.schedule_at.strip()
+        try:
+            if raw.endswith("Z"):
+                schedule_at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            else:
+                schedule_at = datetime.fromisoformat(raw)
+        except Exception:
+            raise ValidationError("Invalid schedule_at datetime")
+
+    result = await CommunicationService.send(
+        audience=body.audience,
+        channels=body.channels,
+        channel=body.channel,
+        body=text,
+        title=title,
+        user_ids=body.user_ids,
+        actor=user,
+        media=media,
+        format_mode=(body.format or "markdown"),
+        schedule_at=schedule_at,
+        submit_only=bool(body.submit_only),
+    )
+    status = result.get("status")
+    action = {
+        "sent": "official_communication_sent",
+        "scheduled": "official_communication_scheduled",
+        "pending_approval": "official_communication_submitted",
+    }.get(status, "official_communication_submitted")
+    await _write_audit(
+        user,
+        action,
+        "communication",
+        result["id"],
+        {
+            "audience": body.audience,
+            "channels": result.get("channels"),
+            "target_count": result.get("target_count"),
+            "status": status,
+            "inbox_delivered": result.get("inbox_delivered"),
+            "notifications_delivered": result.get("notifications_delivered"),
+            "email_delivered": result.get("email_delivered"),
+        },
+    )
+    msg = {
+        "sent": "Communication sent",
+        "scheduled": "Communication scheduled",
+        "pending_approval": "Submitted for superadmin approval",
+    }.get(status, "Communication saved")
+    return success_response(msg, result)
+
+
+@router.post("/communications/{comm_id}/approve")
+async def approve_communication(comm_id: str, user: dict = Depends(require_roles(Role.SUPER_ADMIN))):
+    from app.services.communication_service import CommunicationService
+
+    result = await CommunicationService.approve(comm_id, user)
+    await _write_audit(
+        user,
+        "official_communication_approved",
+        "communication",
+        comm_id,
+        {"status": result.get("status")},
+    )
+    return success_response("Communication approved", result)
+
+
+class RejectBody(BaseModel):
+    reason: str = Field(default="", max_length=500)
+
+
+@router.post("/communications/{comm_id}/reject")
+async def reject_communication(
+    comm_id: str,
+    body: RejectBody = RejectBody(),
+    user: dict = Depends(require_roles(Role.SUPER_ADMIN)),
+):
+    from app.services.communication_service import CommunicationService
+
+    result = await CommunicationService.reject(comm_id, user, body.reason)
+    await _write_audit(
+        user,
+        "official_communication_rejected",
+        "communication",
+        comm_id,
+        {"reason": body.reason},
+    )
+    return success_response("Communication rejected", result)

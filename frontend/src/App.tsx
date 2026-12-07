@@ -71,6 +71,20 @@ function Shell() {
     }
   })
   const [supportPrefill, setSupportPrefill] = useState<{ subject: string; body: string } | null>(null)
+
+  useEffect(() => {
+    const onOpenSupport = (ev: Event) => {
+      const d = (ev as CustomEvent).detail || {}
+      setSupportPrefill({
+        subject: String(d.subject || 'Help with SafeChat'),
+        body: String(d.body || ''),
+      })
+      setOverlay('support')
+    }
+    window.addEventListener('sc:open-support', onOpenSupport)
+    return () => window.removeEventListener('sc:open-support', onOpenSupport)
+  }, [])
+
   const isDesktop = useMediaQuery(DESKTOP_BREAKPOINT)
   const isFoldableDual = useFoldableDualPane()
   const isWideDesktop = useMediaQuery(WIDE_DESKTOP_BREAKPOINT)

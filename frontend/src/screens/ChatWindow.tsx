@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, memo, type ChangeEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Phone, Video, PhoneMissed, PhoneIncoming, PhoneOutgoing, Smile, Send, Check, CheckCheck, ImagePlus, Paperclip, X, Clock, RotateCcw, MoreVertical, BellOff, Bell, Volume2, Mic, Ban, Lock, Unlock, Download, Gamepad2, Reply, Trash2, Pencil } from 'lucide-react'
+import { ArrowLeft, Phone, Video, Headphones, Shield, FileText, PhoneMissed, PhoneIncoming, PhoneOutgoing, Smile, Send, Check, CheckCheck, ImagePlus, Paperclip, X, Clock, RotateCcw, MoreVertical, BellOff, Bell, Volume2, Mic, Ban, Lock, Unlock, Download, Gamepad2, Reply, Trash2, Pencil } from 'lucide-react'
 import { Avatar, VerifiedCheck } from '../components/Avatar'
+import { LogoIcon } from '../components/Logo'
+import { openLegal } from '../legal/legalRoute'
 import { AudioMessagePlayer, isAudioFile } from '../components/AudioMessagePlayer'
 import { NotesBoard } from '../components/NotesBoard'
 import { ChatImageCropper } from '../components/ChatImageCropper'
@@ -34,7 +36,7 @@ import {
 import { warmPhoto } from '../lib/photoCache'
 import { putOutbox, removeOutbox, loadCachedThreadMeta } from '../lib/appCache'
 import { API_ORIGIN } from '../config'
-import { linkifyText } from '../lib/linkify'
+import { linkifyText, formatRichText } from '../lib/linkify'
 import { copyText } from '../lib/clipboard'
 import { ContactProfileView } from '../components/ContactProfileView'
 import { encodeStatusReply, parseStatusReply } from '../lib/statusReply'
@@ -181,6 +183,7 @@ type BubbleProps = {
   mine: boolean
   readReceipts: boolean
   animateIn: boolean
+  isOfficial?: boolean
   onRetry: (m: ApiMsg) => void
   onReply?: (m: ApiMsg) => void
   onOpenCalls?: () => void
@@ -199,6 +202,7 @@ const MessageBubble = memo(function MessageBubble({
   mine,
   readReceipts,
   animateIn,
+  isOfficial,
   onRetry,
   onReply,
   onOpenCalls,
@@ -283,7 +287,7 @@ const MessageBubble = memo(function MessageBubble({
       onContextMenu={(e) => { e.preventDefault(); onOpenAction?.() }}
       onDoubleClick={() => onOpenAction?.()}
       onTouchEnd={() => {
-        if (dx > 28) onReply?.(m)
+        if (!isOfficial && dx > 28) onReply?.(m)
         setDx(0)
       }}
       className={`group/bubble flex w-full ${mine ? 'justify-end' : 'justify-start'} ${highlight ? 'z-10' : ''} ${hasReactions ? 'mb-3' : ''}`}
@@ -297,72 +301,91 @@ const MessageBubble = memo(function MessageBubble({
           }`}
           onMouseLeave={() => setHoverReact(false)}
         >
-          <button
-            type="button"
-            title="Reply"
-            className="flex h-8 w-8 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
-            onClick={(e) => {
-              e.stopPropagation()
-              onReply?.(m)
-            }}
-          >
-            <Reply size={16} strokeWidth={2.2} />
-          </button>
-          <div className="relative">
-            <button
-              type="button"
-              title="React"
-              className="flex h-8 w-8 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
-              onClick={(e) => {
-                e.stopPropagation()
-                setHoverReact((v) => !v)
-              }}
-            >
-              <Smile size={16} strokeWidth={2.2} />
-            </button>
-            {hoverReact && (
-              <div className="absolute bottom-full left-1/2 z-30 mb-1 flex -translate-x-1/2 gap-0.5 rounded-full border border-black/5 bg-white p-1 shadow-lg dark:border-white/10 dark:bg-[#1a222d]">
-                {REACT_EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-base hover:bg-gray-100 dark:hover:bg-white/10"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setHoverReact(false)
-                      onReactEmoji?.(m, em)
-                    }}
-                  >
-                    {em}
-                  </button>
-                ))}
+          {isOfficial ? (
+            (["👍", "👊", "👎"] as const).map((em) => (
+              <button
+                key={em}
+                type="button"
+                title={em === '👍' ? 'Thumbs up' : em === '👊' ? 'Fist bump' : 'Thumbs down'}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-base hover:bg-gray-100 dark:hover:bg-white/10"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onReactEmoji?.(m, em)
+                }}
+              >
+                {em}
+              </button>
+            ))
+          ) : (
+            <>
+              <button
+                type="button"
+                title="Reply"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onReply?.(m)
+                }}
+              >
+                <Reply size={16} strokeWidth={2.2} />
+              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  title="React"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setHoverReact((v) => !v)
+                  }}
+                >
+                  <Smile size={16} strokeWidth={2.2} />
+                </button>
+                {hoverReact && (
+                  <div className="absolute bottom-full left-1/2 z-30 mb-1 flex -translate-x-1/2 gap-0.5 rounded-full border border-black/5 bg-white p-1 shadow-lg dark:border-white/10 dark:bg-[#1a222d]">
+                    {REACT_EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-base hover:bg-gray-100 dark:hover:bg-white/10"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setHoverReact(false)
+                          onReactEmoji?.(m, em)
+                        }}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          {mine && (
-            <button
-              type="button"
-              title="Delete"
-              className="flex h-8 w-8 items-center justify-center rounded-full text-brand-red hover:bg-red-50 dark:hover:bg-red-500/10"
-              onClick={(e) => {
-                e.stopPropagation()
-                onDeleteMsg?.(m)
-              }}
-            >
-              <Trash2 size={15} strokeWidth={2.2} />
-            </button>
+              {mine && (
+                <button
+                  type="button"
+                  title="Delete"
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-brand-red hover:bg-red-50 dark:hover:bg-red-500/10"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onDeleteMsg?.(m)
+                  }}
+                >
+                  <Trash2 size={15} strokeWidth={2.2} />
+                </button>
+              )}
+              <button
+                type="button"
+                title="More"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenAction?.()
+                }}
+              >
+                <MoreVertical size={15} strokeWidth={2.2} />
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            title="More"
-            className="flex h-8 w-8 items-center justify-center rounded-full text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
-            onClick={(e) => {
-              e.stopPropagation()
-              onOpenAction?.()
-            }}
-          >
-            <MoreVertical size={15} strokeWidth={2.2} />
-          </button>
         </div>
       )}
       <div
@@ -514,7 +537,7 @@ const MessageBubble = memo(function MessageBubble({
 
         {m.text && String(m.text) !== '📷 Photo' && !/^🎤 Voice note/.test(String(m.text)) && (
           <p className="whitespace-pre-wrap break-words px-3.5 pt-2.5 text-[15px] font-semibold leading-[1.35] tracking-[-0.01em]">
-            {linkifyText(String(m.text || ''), { mine })}
+            {formatRichText(String(m.text || ''), { mine })}
           </p>
         )}
 
@@ -582,6 +605,11 @@ function ChatWindowInner({ contactId, onBack, onCall, onOpenCalls, onOpenStatus 
   const isSelfChat = !!(
     chatPreview?.isSelf ||
     (me?.id && (peerId === me.id || contactId === me.id))
+  )
+  const isOfficialChat = !!(
+    chatPreview?.isOfficial ||
+    contactId === '000000000000000000000001' ||
+    String(chatPreview?.username || '').replace(/^@/, '').toLowerCase() === 'safechat'
   )
   const contactHit = contacts.find((x) => x.id === peerId || x.peerId === peerId)
   // Prefer contact book photo, fall back to chat-list photo (never force null)
@@ -1835,6 +1863,7 @@ function ChatWindowInner({ contactId, onBack, onCall, onOpenCalls, onOpenStatus 
   }
 
   const send = async () => {
+    if (isOfficialChat) return
     try {
       if (sessionStorage.getItem('sc_limited_banned') === '1') {
         showToast('Your account is banned — messaging is disabled. Contact support to appeal.')
@@ -2259,6 +2288,7 @@ function ChatWindowInner({ contactId, onBack, onCall, onOpenCalls, onOpenStatus 
   }
 
   const applyReact = async (emoji: string) => {
+    if (isOfficialChat && !["👍","👊","👎"].includes(emoji)) return
     if (!actionMsg) return
     const id = actionMsg.id
     if (!id || String(id).startsWith('local-')) {
@@ -2621,19 +2651,33 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
           }}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
-          <Avatar contact={{ ...c, online: peerOnline || c.online }} size={44} />
+          {isOfficialChat ? (
+            <span
+              className="relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-transparent"
+              style={{ width: 44, height: 44 }}
+              aria-label="SafeChat"
+            >
+              <LogoIcon size={40} animate={false} />
+            </span>
+          ) : (
+            <Avatar contact={{ ...c, online: peerOnline || c.online }} size={44} />
+          )}
           <div className="min-w-0 flex-1">
             <p className="flex min-w-0 items-center gap-1 font-extrabold leading-tight">
               <span className="truncate">
-                {isSelfChat ? `Me (${me?.name || (c as any).publicName || c.name || 'You'})` : c.name}
+                {isOfficialChat
+                  ? 'SafeChat'
+                  : isSelfChat
+                    ? `Me (${me?.name || (c as any).publicName || c.name || 'You'})`
+                    : c.name}
               </span>
-              {!!(c as any).verifiedBadge && !isSelfChat && (
+              {(isOfficialChat || !!(c as any).verifiedBadge) && !isSelfChat && (
                 <VerifiedCheck size={15} />
               )}
             </p>
             <p
               className={`text-xs font-bold ${
-                isSelfChat
+                isOfficialChat || isSelfChat
                   ? 'text-gray-400'
                   : peerRecording || liveDraft || typing || peerOnline || c.online
                     ? 'text-brand-blue'
@@ -2641,6 +2685,7 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
               } max-w-[11rem] overflow-hidden`}
             >
               {(() => {
+                if (isOfficialChat) return '@safechat'
                 if (isSelfChat) {
                   const u = (me?.username || c.username || '').replace(/^@/, '')
                   return u ? `@${u}` : 'Notes'
@@ -2722,22 +2767,47 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
         )}
         {!isSelfChat && (
           <>
-        <button
-          type="button"
-          aria-label="Voice call"
-          onClick={() => onCall('audio')}
-          className="flex h-10 w-10 items-center justify-center rounded-full text-brand-purple hover:bg-brand-purple/10"
-        >
-          <Phone size={21} />
-        </button>
-        <button
-          type="button"
-          aria-label="Video call"
-          onClick={() => onCall('video')}
-          className="flex h-10 w-10 items-center justify-center rounded-full text-brand-purple hover:bg-brand-purple/10"
-        >
-          <Video size={22} />
-        </button>
+        {isOfficialChat ? (
+          <button
+            type="button"
+            aria-label="Customer support"
+            title="Contact support"
+            onClick={() => {
+              try {
+                window.dispatchEvent(
+                  new CustomEvent('sc:open-support', {
+                    detail: {
+                      subject: 'Help with SafeChat',
+                      body: 'I need help regarding an official SafeChat message / my account.',
+                    },
+                  }),
+                )
+              } catch { /* */ }
+            }}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-brand-purple hover:bg-brand-purple/10"
+          >
+            <Headphones size={22} />
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-label="Voice call"
+              onClick={() => onCall('audio')}
+              className="flex h-10 w-10 items-center justify-center rounded-full text-brand-purple hover:bg-brand-purple/10"
+            >
+              <Phone size={21} />
+            </button>
+            <button
+              type="button"
+              aria-label="Video call"
+              onClick={() => onCall('video')}
+              className="flex h-10 w-10 items-center justify-center rounded-full text-brand-purple hover:bg-brand-purple/10"
+            >
+              <Video size={22} />
+            </button>
+          </>
+        )}
         <div className="relative md:hidden">
           <button
             type="button"
@@ -2756,6 +2826,28 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
                 onClick={() => setChatMenu(false)}
               />
               <div className="absolute right-0 top-11 z-50 w-52 overflow-hidden rounded-2xl bg-white py-1.5 text-ink shadow-xl ring-1 ring-black/5">
+                {isOfficialChat && (
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-bold hover:bg-gray-50"
+                  onClick={() => {
+                    setChatMenu(false)
+                    try {
+                      window.dispatchEvent(
+                        new CustomEvent('sc:open-support', {
+                          detail: {
+                            subject: 'Help with SafeChat',
+                            body: 'I need help regarding an official SafeChat message / my account.',
+                          },
+                        }),
+                      )
+                    } catch { /* */ }
+                  }}
+                >
+                  <Headphones size={18} className="text-brand-purple" />
+                  Customer support
+                </button>
+                )}
                 <button
                   type="button"
                   className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-bold hover:bg-gray-50"
@@ -2767,6 +2859,7 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
                   {chatMuted ? <Bell size={18} className="text-brand-purple" /> : <BellOff size={18} className="text-brand-purple" />}
                   {chatMuted ? 'Unmute notifications' : 'Mute notifications'}
                 </button>
+                {!isOfficialChat && (
                 <button
                   type="button"
                   disabled
@@ -2775,6 +2868,7 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
                   <Gamepad2 size={18} className="text-gray-300" />
                   Play tic tac toe
                 </button>
+                )}
                 <button
                   type="button"
                   className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-bold hover:bg-gray-50"
@@ -2786,6 +2880,7 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
                   <Volume2 size={18} className="text-brand-purple" />
                   Custom ringtone
                 </button>
+                {!isOfficialChat && (
                 <button
                   type="button"
                   disabled={peerBlocked === null}
@@ -2804,6 +2899,7 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
                   )}
                   {peerBlocked === null ? 'Checking…' : peerBlocked ? 'Unblock' : 'Block'}
                 </button>
+                )}
                 <button
                   type="button"
                   className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-bold hover:bg-gray-50"
@@ -3181,6 +3277,7 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
                       onOpenAction={() => setActionMsg(m)}
                   m={m}
                   mine={!!mine}
+                  isOfficial={isOfficialChat}
                   readReceipts={settings.readReceipts !== false}
                   animateIn={animateIn}
                   onRetry={retryFailed}
@@ -3326,12 +3423,13 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
           <div className="rounded-t-3xl bg-white px-4 pb-8 pt-3" onClick={(e) => e.stopPropagation()}>
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-gray-200" />
             <div className="mb-3 flex justify-center gap-2">
-              {REACT_EMOJIS.map((e) => (
+              {(isOfficialChat ? (["👍","👊","👎"] as const) : REACT_EMOJIS).map((e) => (
                 <button key={e} type="button" className="flex h-11 w-11 items-center justify-center rounded-full bg-gray-100 text-xl active:scale-90" onClick={() => applyReact(e)}>
                   {e}
                 </button>
               ))}
             </div>
+            {!isOfficialChat ? (
             <div className="divide-y divide-gray-100 overflow-hidden rounded-2xl bg-gray-50">
               {actionMsg.mine && !actionMsg.deleted && (
                 <button type="button" className="flex w-full px-4 py-3.5 text-left font-bold" onClick={() => { setEditText(actionMsg.text || ''); setEditing(true) }}>Edit</button>
@@ -3358,6 +3456,11 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
               )}
               <button type="button" className="flex w-full px-4 py-3.5 text-left font-bold text-gray-500" onClick={() => setActionMsg(null)}>Cancel</button>
             </div>
+            ) : (
+            <button type="button" className="mt-1 w-full rounded-2xl bg-gray-50 py-3.5 text-center font-bold text-gray-500" onClick={() => setActionMsg(null)}>
+              Cancel
+            </button>
+            )}
           </div>
         </div>
       )}
@@ -3403,14 +3506,89 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
 
       {profileOpen && (
         <div className="absolute inset-0 z-40 flex flex-col bg-gray-50 dark:bg-[#0b1220]">
-          <div className="flex items-center gap-2 border-b border-gray-100 px-3 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))]">
-            <button type="button" onClick={() => setProfileOpen(false)} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-gray-100" aria-label="Back">
+          <div className="flex items-center gap-2 border-b border-gray-100 px-3 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))] dark:border-white/10">
+            <button type="button" onClick={() => setProfileOpen(false)} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10" aria-label="Back">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </button>
-            <h1 className="text-lg font-black">Contact info</h1>
+            <h1 className="text-lg font-black">{isOfficialChat ? 'Channel info' : 'Contact info'}</h1>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-4">
-            {(() => {
+            {isOfficialChat ? (
+              <div className="mx-auto flex max-w-md flex-col items-center gap-4 pt-2">
+                <span className="relative inline-flex h-28 w-28 items-center justify-center overflow-hidden rounded-full bg-transparent">
+                  <LogoIcon size={112} animate={false} />
+                </span>
+                <div className="text-center">
+                  <p className="flex items-center justify-center gap-1.5 text-2xl font-black tracking-tight">
+                    SafeChat
+                    <VerifiedCheck size={18} />
+                  </p>
+                  <p className="mt-1 text-sm font-bold text-gray-500">@safechat</p>
+                </div>
+                <p className="rounded-2xl bg-white px-4 py-3 text-center text-sm font-semibold leading-relaxed text-gray-600 shadow-sm ring-1 ring-black/5 dark:bg-white/5 dark:text-gray-300 dark:ring-white/10">
+                  This is an official SafeChat channel. Messages here come from the SafeChat team only —
+                  announcements, security alerts, and product updates. You can react, but you cannot reply.
+                  For help, open a support ticket.
+                </p>
+                <div className="mt-2 grid w-full gap-2">
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 rounded-2xl bg-white px-4 py-3.5 text-left font-bold shadow-sm ring-1 ring-black/5 hover:bg-gray-50 dark:bg-white/5 dark:ring-white/10 dark:hover:bg-white/10"
+                    onClick={() => {
+                      try {
+                        window.dispatchEvent(
+                          new CustomEvent('sc:open-support', {
+                            detail: {
+                              subject: 'Help with SafeChat',
+                              body: 'I need help regarding an official SafeChat message / my account.',
+                            },
+                          }),
+                        )
+                      } catch { /* */ }
+                      setProfileOpen(false)
+                    }}
+                  >
+                    <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-purple/10 text-brand-purple">
+                      <Headphones size={20} />
+                    </span>
+                    <span className="flex-1">
+                      <span className="block text-[15px]">Customer support</span>
+                      <span className="block text-xs font-semibold text-gray-400">Open a new ticket</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 rounded-2xl bg-white px-4 py-3.5 text-left font-bold shadow-sm ring-1 ring-black/5 hover:bg-gray-50 dark:bg-white/5 dark:ring-white/10 dark:hover:bg-white/10"
+                    onClick={() => openLegal('privacy')}
+                  >
+                    <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-purple/10 text-brand-purple">
+                      <Shield size={20} />
+                    </span>
+                    <span className="flex-1">
+                      <span className="block text-[15px]">Privacy policy</span>
+                      <span className="block text-xs font-semibold text-gray-400">How we handle your data</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 rounded-2xl bg-white px-4 py-3.5 text-left font-bold shadow-sm ring-1 ring-black/5 hover:bg-gray-50 dark:bg-white/5 dark:ring-white/10 dark:hover:bg-white/10"
+                    onClick={() => openLegal('terms')}
+                  >
+                    <span className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-purple/10 text-brand-purple">
+                      <FileText size={20} />
+                    </span>
+                    <span className="flex-1">
+                      <span className="block text-[15px]">Terms of service</span>
+                      <span className="block text-xs font-semibold text-gray-400">User agreement</span>
+                    </span>
+                  </button>
+                </div>
+                <p className="mt-4 text-center text-xs font-semibold text-gray-400">
+                  Official messages never ask for your password or payment codes. If something looks off, contact support.
+                </p>
+              </div>
+            ) : (
+            (() => {
               const cc: any = c
               const phone = String(cc.phone || cc.phone_number || '')
               const onlineNow = !!(peerOnline || cc.online || presenceMap?.[peerId || contactId])
@@ -3472,7 +3650,8 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
                   }}
                 />
               )
-            })()}
+            })()
+            )}
           </div>
         </div>
       )}
@@ -3557,6 +3736,15 @@ const wallpaperCss = resolveWallpaper(settings.wallpaper, settings.colorMode)
             >
               <Send size={20} />
             </button>
+          </div>
+        ) : isOfficialChat ? (
+          <div className="px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2">
+            <div className="flex items-center gap-2 rounded-2xl bg-gray-100 px-4 py-3 text-sm font-semibold text-gray-500 dark:bg-white/5">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-transparent">
+                <LogoIcon size={22} animate={false} />
+              </span>
+              Replies off · react with 👍 👊 👎
+            </div>
           </div>
         ) : (
           <div className="flex items-end gap-1.5 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5">

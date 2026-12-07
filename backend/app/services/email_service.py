@@ -71,3 +71,36 @@ current password to cancel it, then contact SafeChat support.
             refused = server.send_message(message)
             if refused:
                 raise smtplib.SMTPRecipientsRefused(refused)
+
+
+    @staticmethod
+    async def send_official(
+        recipient: str,
+        username: str,
+        subject: str,
+        body: str,
+    ) -> None:
+        """Official SafeChat announcement email."""
+        sender = settings.SMTP_FROM_EMAIL
+        if not settings.SMTP_HOST or not sender:
+            EmailService.ensure_configured()
+        message = EmailMessage()
+        message["Subject"] = subject or "Message from SafeChat"
+        message["From"] = sender
+        message["To"] = recipient
+        message.set_content(
+            f"""Hello @{username},
+
+{body}
+
+—
+SafeChat
+This is an official message from SafeChat. Replies to this email are not monitored.
+"""
+        )
+        try:
+            await asyncio.to_thread(EmailService._send, message)
+        except (OSError, smtplib.SMTPException) as exc:
+            raise EmailDeliveryError(
+                "The official communication email could not be sent."
+            ) from exc

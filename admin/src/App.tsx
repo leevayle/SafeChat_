@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
-  ArchiveRestore, CornerDownLeft, CreditCard, Flag, LayoutDashboard, LifeBuoy, LoaderCircle, LogOut, Menu, Moon, ScrollText, Search,
+  ArchiveRestore, CornerDownLeft, CreditCard, Flag, LayoutDashboard, LifeBuoy, LoaderCircle, LogOut, Megaphone, Menu, Moon, ScrollText, Search,
   ShieldCheck, Sun, UserRound, Users as UsersIcon, UserCog, type LucideIcon,
 } from 'lucide-react'
 import { login, logout, put, restoreSession, type Admin } from './api'
@@ -16,8 +16,9 @@ import { ReportsPage, PaymentsPage } from './pages/Ops'
 import { AuditPage } from './pages/Audit'
 import { AccountPage } from './pages/Account'
 import { BackupsPage } from './pages/Backups'
+import { CommunicationsPage } from './pages/Communications'
 
-export type PageId = 'overview' | 'users' | 'admins' | 'support' | 'reports' | 'payments' | 'audit' | 'backups' | 'account'
+export type PageId = 'overview' | 'users' | 'admins' | 'support' | 'reports' | 'payments' | 'communications' | 'audit' | 'backups' | 'account'
 export type Go = (page: PageId, params?: Record<string, string>) => void
 
 type NavItem = { id: PageId; label: string; icon: LucideIcon }
@@ -25,7 +26,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Monitor', items: [{ id: 'overview', label: 'Overview', icon: LayoutDashboard }] },
   { group: 'People', items: [{ id: 'users', label: 'Users', icon: UsersIcon }, { id: 'admins', label: 'Admins', icon: UserCog }] },
   { group: 'Moderation', items: [{ id: 'support', label: 'Support inbox', icon: LifeBuoy }, { id: 'reports', label: 'Reports', icon: Flag }] },
-  { group: 'Business', items: [{ id: 'payments', label: 'Payments', icon: CreditCard }] },
+  { group: 'Business', items: [{ id: 'payments', label: 'Payments', icon: CreditCard }, { id: 'communications', label: 'Communications', icon: Megaphone }] },
   { group: 'System', items: [{ id: 'audit', label: 'Audit log', icon: ScrollText }, { id: 'backups', label: 'Backups', icon: ArchiveRestore }] },
 ]
 const ALL: NavItem[] = [...NAV.flatMap((g) => g.items), { id: 'account', label: 'My account', icon: UserRound }]
@@ -210,6 +211,7 @@ function Shell({ admin, onAdmin, onSignOut }: { admin: Admin; onAdmin: (a: Admin
           {page === 'support' && <SupportPage admin={admin} />}
           {page === 'reports' && <ReportsPage admin={admin} />}
           {page === 'payments' && <PaymentsPage admin={admin} />}
+          {page === 'communications' && <CommunicationsPage admin={admin} />}
           {page === 'audit' && <AuditPage admin={admin} />}
           {page === 'backups' && <BackupsPage admin={admin} />}
           {page === 'account' && <AccountPage admin={admin} onAdmin={onAdmin} onSignedOut={onSignOut} />}

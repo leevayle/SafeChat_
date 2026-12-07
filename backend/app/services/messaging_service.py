@@ -121,6 +121,8 @@ class MessagingService:
         if not other:
             raise NotFoundError("User not found")
         other_id = str(other["_id"])
+        if other_id == "000000000000000000000001" or other.get("username") == "safechat":
+            raise ForbiddenError("Cannot start a chat with the official SafeChat account")
 
         # Self-chat (notes / message yourself)
         if other_id == user_id:
@@ -483,6 +485,9 @@ class MessagingService:
             raise NotFoundError("Conversation not found")
         if sender_id not in conv.get("participant_ids", []):
             raise ForbiddenError("Not a participant")
+        # Official SafeChat threads are one-way — users cannot reply
+        if conv.get("is_official") and str(sender_id) != "000000000000000000000001":
+            raise ForbiddenError("You cannot reply to official SafeChat messages")
         if (
             conv.get("conversation_type") == ConversationType.PRIVATE.value
             and not conv.get("is_self")
@@ -1077,7 +1082,17 @@ class MessagingService:
             raise ForbiddenError("Not a participant")
 
         now = datetime.now(timezone.utc)
+        # Official threads: only thumbs up / fist bump / thumbs down
+        is_official = bool(msg.get("is_official") or (conv or {}).get("is_official"))
+        allowed = msg.get("allowed_reactions") or ["👍", "👊", "👎"]
+        if is_official and emoji not in allowed:
+            raise ValidationError("This reaction is not allowed on official messages")
+
         # One reaction per user: remove previous then set new
+        prev = await db.message_reactions.find_one(
+            {"message_id": message_id, "user_id": user_id}
+        )
+        prev_emoji = prev.get("emoji") if prev else None
         await db.message_reactions.delete_many({"message_id": message_id, "user_id": user_id})
         await db.message_reactions.insert_one(
             {
@@ -1087,6 +1102,17 @@ class MessagingService:
                 "created_at": now,
             }
         )
+        # Roll up feedback on the official communication document
+        comm_id = msg.get("official_communication_id")
+        if is_official and comm_id:
+            try:
+                from app.services.communication_service import CommunicationService
+                if prev_emoji and prev_emoji != emoji:
+                    await CommunicationService.record_reaction(str(comm_id), prev_emoji, -1)
+                if not prev_emoji or prev_emoji != emoji:
+                    await CommunicationService.record_reaction(str(comm_id), emoji, 1)
+            except Exception:
+                pass
         try:
             from app.websocket.manager import manager, packet_react
             conv_id = str(msg["conversation_id"])
@@ -1214,6 +1240,34 @@ class MessagingService:
                     }
                 )
 
+        from app.services.communication_service import (
+            SAFECHAT_OFFICIAL_ID,
+            SAFECHAT_DISPLAY_NAME,
+            SAFECHAT_USERNAME,
+        )
+        pids = [str(p) for p in (conv.get("participant_ids") or [])]
+        is_official = bool(conv.get("is_official")) or SAFECHAT_OFFICIAL_ID in pids
+        if is_official:
+            # Ensure SafeChat official identity is present for the client
+            if not any(str(p.get("id")) == SAFECHAT_OFFICIAL_ID for p in participants):
+                participants.append(
+                    {
+                        "id": SAFECHAT_OFFICIAL_ID,
+                        "username": SAFECHAT_USERNAME,
+                        "display_name": SAFECHAT_DISPLAY_NAME,
+                        "profile_photo": None,
+                        "is_official": True,
+                        "verified": True,
+                    }
+                )
+            else:
+                for p in participants:
+                    if str(p.get("id")) == SAFECHAT_OFFICIAL_ID:
+                        p["display_name"] = SAFECHAT_DISPLAY_NAME
+                        p["username"] = SAFECHAT_USERNAME
+                        p["is_official"] = True
+                        p["verified"] = True
+
         # Last message — prefer denormalized fields written on send
         last_message = None
         if conv.get("last_message_id") and (
@@ -1297,6 +1351,7 @@ class MessagingService:
             "id": cid,
             "conversation_type": conv["conversation_type"],
             "is_self": bool(conv.get("is_self")),
+            "is_official": bool(conv.get("is_official")),
             "participant_ids": conv.get("participant_ids", []),
             "participants": participants,
             "group_id": conv.get("group_id"),

@@ -67,6 +67,8 @@ function sanitizeChatList(list: ChatPreview[] | null | undefined): ChatPreview[]
           ? String((row as any).conversation_id)
           : row.conversationId,
       isSelf: !!(row as any).isSelf,
+      isOfficial: !!(row as any).isOfficial || contactId === '000000000000000000000001',
+      verified: !!(row as any).verified || !!(row as any).isOfficial || contactId === '000000000000000000000001',
       name: String(row.name || contactId),
       last: row.last == null ? '' : String(row.last),
       time: row.time == null ? '' : String(row.time),
@@ -2114,6 +2116,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               } else {
                 const fromId = String(m.from || '').trim()
                 if (!fromId) return safePrev
+                const isOfficial = fromId === '000000000000000000000001'
                 const ct = (contactsRef.current || []).find(
                   (x: any) => x.id === fromId || x.peerId === fromId,
                 )
@@ -2121,9 +2124,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   {
                     contactId: fromId,
                     conversationId: cid,
-                    name: String(ct?.savedName || ct?.name || fromId),
-                    photo: ct?.photo ?? null,
-                    hue: ct?.hue,
+                    isOfficial: isOfficial || undefined,
+                    verified: isOfficial || undefined,
+                    name: isOfficial ? 'SafeChat' : String(ct?.savedName || ct?.name || fromId),
+                    publicName: isOfficial ? 'SafeChat' : undefined,
+                    username: isOfficial ? 'safechat' : undefined,
+                    photo: isOfficial ? null : (ct?.photo ?? null),
+                    hue: isOfficial ? (['#FF8C00', '#7B2CBF'] as [string, string]) : ct?.hue,
                     last: String(previewText || ''),
                     time: timeLabel,
                     iso,

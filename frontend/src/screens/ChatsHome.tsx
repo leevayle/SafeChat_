@@ -22,7 +22,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 
-import { Wordmark } from '../components/Logo'
+import { Wordmark, LogoIcon } from '../components/Logo'
 import { Avatar, VerifiedCheck } from '../components/Avatar'
 import { StatusRing } from '../components/StatusRing'
 import { ChatsHomeSkeleton } from '../components/ChatsHomeSkeleton'
@@ -814,6 +814,14 @@ export function ChatsHome({
                             />
                           </StatusRing>
                         </span>
+                      ) : c.isOfficial ? (
+                        <span
+                          className="relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-transparent"
+                          style={{ width: 52, height: 52 }}
+                          aria-label="SafeChat"
+                        >
+                          <LogoIcon size={48} animate={false} />
+                        </span>
                       ) : (
                         <Avatar
                           contact={{
@@ -838,11 +846,13 @@ export function ChatsHome({
                               />
                             ) : null}
                             <span className="truncate">
-                              {c.isSelf || (me?.id && c.contactId === me.id)
-                                ? 'me'
-                                : ((ct as any).savedName || ct.name)}
+                              {c.isOfficial
+                                ? 'SafeChat'
+                                : c.isSelf || (me?.id && c.contactId === me.id)
+                                  ? 'me'
+                                  : ((ct as any).savedName || ct.name)}
                             </span>
-                            {!!(ct as any).verifiedBadge && !(c.isSelf || (me?.id && c.contactId === me.id)) && (
+                            {(!!(ct as any).verifiedBadge || c.isOfficial || c.verified) && !(c.isSelf || (me?.id && c.contactId === me.id)) && (
                               <VerifiedCheck size={14} />
                             )}
                           </p>

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 /** Shared link / contact detection for message & status text. */
 
 const LINK_RE =
@@ -84,4 +85,47 @@ export function linkifyText(text: string, opts?: { mine?: boolean }) {
       </span>
     )
   })
+}
+
+
+/**
+ * Lightweight markdown for chat: **bold**, *italic*, __underline__, then linkify leaves.
+ */
+export function formatRichText(text: string, opts?: { mine?: boolean }): ReactNode {
+  const src = String(text || '')
+  if (!src) return null
+
+  // Tokenize by markdown markers (non-greedy, no nesting across types)
+  const TOKEN = /(\*\*[^*]+?\*\*|\*[^*]+?\*|__[^_]+?__)/g
+  const chunks = src.split(TOKEN)
+
+  const out: ReactNode[] = []
+  chunks.forEach((chunk, i) => {
+    if (!chunk) return
+    if (chunk.startsWith('**') && chunk.endsWith('**') && chunk.length > 4) {
+      const inner = chunk.slice(2, -2)
+      out.push(
+        <strong key={`b${i}`} className="font-black">
+          {linkifyText(inner, opts)}
+        </strong>,
+      )
+    } else if (chunk.startsWith('__') && chunk.endsWith('__') && chunk.length > 4) {
+      const inner = chunk.slice(2, -2)
+      out.push(
+        <span key={`u${i}`} className="underline underline-offset-2">
+          {linkifyText(inner, opts)}
+        </span>,
+      )
+    } else if (chunk.startsWith('*') && chunk.endsWith('*') && chunk.length > 2 && !chunk.startsWith('**')) {
+      const inner = chunk.slice(1, -1)
+      out.push(
+        <em key={`i${i}`} className="italic font-semibold">
+          {linkifyText(inner, opts)}
+        </em>,
+      )
+    } else {
+      out.push(<span key={`t${i}`}>{linkifyText(chunk, opts)}</span>)
+    }
+  })
+  return out
 }

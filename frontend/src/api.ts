@@ -177,6 +177,8 @@ export type ChatPreview = {
   conversationId?: string
   /** True only for notes-to-self (Me) - never reuse me.id for other peers */
   isSelf?: boolean
+  /** Official SafeChat one-way broadcast thread */
+  isOfficial?: boolean
   name?: string
   publicName?: string
   username?: string
@@ -188,6 +190,7 @@ export type ChatPreview = {
   mine?: boolean
   state?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed'
   iso?: string
+  verified?: boolean
 }
 
 const HUE_PALETTE: [string, string][] = [
@@ -498,8 +501,15 @@ function mapConversation(c: any, meId?: string): ChatPreview {
   const mid = meId ? String(meId) : ''
   const participantIds = (c.participant_ids || []).map((id: any) => String(id))
   const participants = c.participants || []
+  const OFFICIAL_ID = '000000000000000000000001'
+  const isOfficial = !!(
+    c.is_official ||
+    c.isOfficial ||
+    participantIds.includes(OFFICIAL_ID) ||
+    participants.some((p: any) => p?.is_official || String(p?.id) === OFFICIAL_ID || p?.username === 'safechat')
+  )
   // Backend marks notes-to-self; also treat single-participant private as self
-  const isSelf = !!(
+  const isSelf = !isOfficial && !!(
     c.is_self ||
     (participantIds.length === 1 && mid && participantIds[0] === mid)
   )
@@ -507,7 +517,19 @@ function mapConversation(c: any, meId?: string): ChatPreview {
   let other: any = {}
   let contactId = ''
 
-  if (isSelf && mid) {
+  if (isOfficial) {
+    const official =
+      participants.find((p: any) => p.is_official || p.verified || String(p.id) === '000000000000000000000001') ||
+      participants.find((p: any) => mid && String(p.id) !== mid) ||
+      {}
+    contactId = String(official.id || '000000000000000000000001')
+    other = {
+      id: contactId,
+      display_name: official.display_name || 'SafeChat',
+      username: official.username || 'safechat',
+      profile_photo: official.profile_photo ?? null,
+    }
+  } else if (isSelf && mid) {
     // Me chat must always key on my user id - never a conversation id
     contactId = mid
     other =
@@ -550,20 +572,24 @@ function mapConversation(c: any, meId?: string): ChatPreview {
     contactId,
     conversationId: String(c.id),
     isSelf,
+    isOfficial: isOfficial || undefined,
     // Public name from server - UI prefers local savedName via contacts overlay
-    name: isSelf
-      ? 'me'
-      : other.nickname || other.saved_name || other.display_name || other.username || contactId,
-    publicName: other.display_name || other.username || contactId,
-    username: other.username || '',
-    photo: other.profile_photo ?? null,
-    hue: hueFor(contactId || String(c.id)),
+    name: isOfficial
+      ? 'SafeChat'
+      : isSelf
+        ? 'me'
+        : other.nickname || other.saved_name || other.display_name || other.username || contactId,
+    publicName: isOfficial ? 'SafeChat' : other.display_name || other.username || contactId,
+    username: isOfficial ? 'safechat' : other.username || '',
+    photo: isOfficial ? null : other.profile_photo ?? null,
+    hue: isOfficial ? (['#FF8C00', '#7B2CBF'] as [string, string]) : hueFor(contactId || String(c.id)),
     last: formatChatPreviewLast(lastText),
     time,
     unread: c.unread_count || 0,
     mine: last ? String(last.sender_id) === mid : false,
     state: ((last?.delivery_status as ApiMsg['state']) || 'sent') as ChatPreview['state'],
     iso: iso || undefined,
+    verified: isOfficial || undefined,
   }
 }
 
