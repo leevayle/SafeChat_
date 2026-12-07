@@ -91,6 +91,11 @@ type SocketState = {
   /** Prevent infinite reconnect with a dead token */
   authFailInflight: boolean
   authFailCount: number
+  /** True while a socket is mid-handshake (CONNECTING) */
+  opening: boolean
+  /** Generation token so late onclose from an old socket is ignored */
+  gen: number
+  lastConnectAt: number
 }
 
 const state: SocketState = {
@@ -105,6 +110,9 @@ const state: SocketState = {
   listenersBound: false,
   authFailInflight: false,
   authFailCount: 0,
+  opening: false,
+  gen: 0,
+  lastConnectAt: 0,
 }
 
 function wsUrl(token: string): string {
@@ -143,24 +151,40 @@ function scheduleReconnect() {
   if (state.intentionalClose) return
   if (!hasAccessToken() || isSessionDead()) return
   if (state.reconnectTimer) return // already scheduled
-  // Stay online aggressively: near-instant first retries when the browser reports network
+  // Already negotiating — wait for onopen/onclose instead of opening another socket
+  if (state.opening || (state.ws && state.ws.readyState === WebSocket.CONNECTING)) return
+
   const online =
     typeof navigator === 'undefined' || navigator.onLine !== false
-  const base = online ? 200 : 800
-  const delay = Math.min(5000, base * Math.pow(1.4, Math.min(state.retries, 8)))
+  // Gentler backoff: 400ms → ~30s. Prevents "Insufficient resources" storms.
+  const base = online ? 400 : 1500
+  let delay = Math.min(30000, base * Math.pow(1.55, Math.min(state.retries, 14)))
+  // After many failures, cool down for a full minute before trying again
+  if (state.retries >= 20) {
+    delay = Math.max(delay, 60000)
+    state.retries = 12
+  }
   state.retries += 1
   state.reconnectTimer = setTimeout(() => {
     state.reconnectTimer = null
-    // Force close stale socket before opening a new one
-    try {
-      if (state.ws && state.ws.readyState !== WebSocket.CLOSED) state.ws.close()
-    } catch { /* */ }
-    state.ws = null
-    // Skip opening while offline — online event will bump us
+    if (state.intentionalClose) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       scheduleReconnect()
       return
     }
+    // If a socket is still CONNECTING, do not abort it — that causes
+    // "WebSocket is closed before the connection is established"
+    if (state.ws && state.ws.readyState === WebSocket.CONNECTING) {
+      scheduleReconnect()
+      return
+    }
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) return
+    // Drop a fully closed / closing handle without force-closing CONNECTING
+    if (state.ws && state.ws.readyState === WebSocket.CLOSING) {
+      scheduleReconnect()
+      return
+    }
+    state.ws = null
     connectRealtime(state.handlers)
   }, delay)
 }
@@ -218,12 +242,13 @@ function bindLifecycleListeners() {
   const bump = () => {
     if (state.intentionalClose) return
     if (!hasAccessToken() || isSessionDead()) return
-    // Tab visible again or network back — reconnect immediately if socket dead
+    if (state.opening) return
     const alive =
       state.ws &&
       (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)
     if (!alive) {
-      state.retries = 0
+      // Soft reset only — keep some backoff so focus spam cannot open dozens of sockets
+      state.retries = Math.min(state.retries, 3)
       if (state.reconnectTimer) {
         clearTimeout(state.reconnectTimer)
         state.reconnectTimer = null
@@ -248,8 +273,7 @@ function bindLifecycleListeners() {
     const alive =
       state.ws &&
       (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)
-    if (!alive && !state.reconnectTimer) {
-      state.retries = 0
+    if (!alive && !state.reconnectTimer && !state.opening) {
       connectRealtime(state.handlers)
     }
   }, 20000)
@@ -273,25 +297,42 @@ export function connectRealtime(handlers?: RtHandlers) {
   if (handlers) state.handlers = { ...state.handlers, ...handlers }
   bindLifecycleListeners()
   if (!hasAccessToken() || isSessionDead()) return
+  if (state.opening) return
   if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
     return
   }
+  // Rate-limit new handshakes (avoids StrictMode / HMR double-mount storms)
+  const now = Date.now()
+  if (now - state.lastConnectAt < 350) {
+    if (!state.reconnectTimer) scheduleReconnect()
+    return
+  }
+  state.lastConnectAt = now
 
   state.intentionalClose = false
   // Access token lives in memory (api.getAccessToken) — not in kv/localStorage
   const token = getAccessToken() || kvGet('sc_access') || kvGet('sc_token') || ''
   if (!token) return
 
+  const myGen = ++state.gen
+  state.opening = true
+
   let ws: WebSocket
   try {
     ws = new WebSocket(wsUrl(token))
   } catch {
+    state.opening = false
     scheduleReconnect()
     return
   }
   state.ws = ws
 
   ws.onopen = () => {
+    if (myGen !== state.gen) {
+      try { ws.close() } catch { /* */ }
+      return
+    }
+    state.opening = false
     const wasReconnect = state.retries > 0
     state.retries = 0
     state.authFailCount = 0
@@ -564,28 +605,26 @@ export function connectRealtime(handlers?: RtHandlers) {
   }
 
   ws.onerror = () => {
-    state.handlers.onStatus?.('error')
-    // Handshake failures (e.g. 403 from rejected JWT) surface here before onclose
-    void handlePossibleAuthFailure()
+    // onerror is noisy (proxy drops, HMR, brief offline). Auth is decided in onclose via code.
+    if (myGen === state.gen) state.handlers.onStatus?.('error')
   }
 
   ws.onclose = (ev) => {
+    // Ignore closes from superseded sockets
+    if (myGen !== state.gen) return
+    state.opening = false
     clearTimers()
-    state.ws = null
+    if (state.ws === ws) state.ws = null
     state.handlers.onStatus?.('closed')
     if (state.intentionalClose) return
     const code = ev?.code ?? 0
-    // Only 4401 is our explicit auth reject. Network drops (1006) must reconnect fast
+    // Only 4401 is our explicit auth reject. Network drops (1006) must reconnect
     // without burning auth refresh attempts.
-    if (code === 4401) {
+    if (code === 4401 || code === 1008) {
       void handlePossibleAuthFailure().then(() => {
         if (!state.intentionalClose && !isSessionDead()) scheduleReconnect()
       })
       return
-    }
-    // Immediate retry when the tab is online — presence should stay continuous
-    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-      state.retries = Math.min(state.retries, 1)
     }
     scheduleReconnect()
   }
@@ -593,6 +632,8 @@ export function connectRealtime(handlers?: RtHandlers) {
 
 export function disconnectRealtime() {
   state.intentionalClose = true
+  state.opening = false
+  state.gen += 1
   clearTimers()
   try {
     state.ws?.close()
@@ -672,15 +713,13 @@ export function wsLiveTyping(to: string, draft: string) {
  * Closing a live socket causes presence offline/online flicker for contacts.
  */
 export function forceReconnectRealtime() {
+  if (state.opening) return
   if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
     return
   }
   state.intentionalClose = false
   state.retries = 0
   clearTimers()
-  try {
-    if (state.ws && state.ws.readyState !== WebSocket.CLOSED) state.ws.close()
-  } catch { /* */ }
   state.ws = null
   connectRealtime(state.handlers)
 }
